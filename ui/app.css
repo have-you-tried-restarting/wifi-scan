@@ -8,6 +8,7 @@
   --r-sm: 6px; --r: 10px; --r-lg: 14px;
   --t-fast: 120ms; --t: 200ms; --t-slow: 320ms;
   --ease-out: cubic-bezier(.2, .8, .2, 1);
+  --ease-spring: cubic-bezier(.34, 1.4, .64, 1);
   --sidebar: 232px;
   color-scheme: dark;
   --bg: #020617; --surface: #0b1120; --card: #0f172a; --card-2: #16203a; --hover: #1a2540;
@@ -63,7 +64,10 @@ svg.i { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none;
 .nav { display: flex; flex-direction: column; gap: 2px; }
 .nav a { display: flex; align-items: center; gap: var(--s3); min-height: 40px; padding: 0 var(--s3); border-radius: var(--r-sm); color: var(--fg-2); text-decoration: none; font-weight: 500; font-size: 14px; transition: background var(--t-fast), color var(--t-fast); }
 .nav a:hover { background: var(--hover); color: var(--fg); }
-.nav a[aria-current="page"] { background: var(--card-2); color: var(--fg); box-shadow: inset 3px 0 0 var(--primary); }
+.nav a { position: relative; }
+.nav a[aria-current="page"] { background: var(--card-2); color: var(--fg); }
+.nav a[aria-current="page"]::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--primary); animation: growY var(--t-slow) var(--ease-spring) backwards; }
+@keyframes growY { from { transform: scaleY(0); } }
 .nav .count { margin-left: auto; font-size: 12px; min-width: 22px; padding: 0 6px; border-radius: 999px; text-align: center; background: var(--card-2); color: var(--muted); }
 .nav .count.bad { background: var(--bad-bg); color: var(--bad); }
 .side-foot { margin-top: auto; display: grid; gap: var(--s2); padding-top: var(--s3); border-top: 1px solid var(--border); }
@@ -81,7 +85,7 @@ svg.i { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none;
 /* ---------- controls ---------- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); min-height: 38px; padding: 0 var(--s4); border-radius: var(--r-sm); border: 1px solid var(--border-strong); background: var(--card); color: var(--fg); font-weight: 550; font-size: 14px; cursor: pointer; transition: background var(--t-fast), border-color var(--t-fast), transform var(--t-fast); touch-action: manipulation; white-space: nowrap; }
 .btn:hover { background: var(--hover); }
-.btn:active { transform: scale(.98); }
+.btn:active { transform: scale(.96); }
 .btn.primary { background: var(--primary-strong); border-color: transparent; color: #fff; }
 [data-theme="light"] .btn.primary { background: var(--primary); }
 .btn.primary:hover { filter: brightness(1.08); }
@@ -343,7 +347,10 @@ dialog[open] { animation: pop var(--t) var(--ease-out); }
 .dlg-h .x { margin-left: auto; }
 .dlg-b { padding: var(--s5); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); }
 .toasts { position: fixed; right: var(--s5); bottom: var(--s5); display: grid; gap: var(--s2); z-index: 1000; }
-.toast { display: flex; gap: var(--s3); align-items: center; padding: var(--s3) var(--s4); background: var(--card); border: 1px solid var(--border-strong); border-radius: var(--r); box-shadow: var(--shadow); font-size: 14px; animation: pop var(--t) var(--ease-out); max-width: 380px; }
+.toast { display: flex; gap: var(--s3); align-items: center; padding: var(--s3) var(--s4); background: var(--card); border: 1px solid var(--border-strong); border-radius: var(--r); box-shadow: var(--shadow); font-size: 14px; animation: toastIn var(--t-slow) var(--ease-spring); max-width: 380px; }
+.toast.out { animation: toastOut 180ms ease-in forwards; }
+@keyframes toastIn { from { opacity: 0; transform: translateY(14px) scale(.96); } }
+@keyframes toastOut { to { opacity: 0; transform: translateX(24px); } }
 .toast.bad svg.i { color: var(--bad); }
 .toast.good svg.i { color: var(--good); }
 .palette { width: min(560px, calc(100vw - 32px)); margin-top: 12vh; }
@@ -401,3 +408,32 @@ dialog[open] { animation: pop var(--t) var(--ease-out); }
   .card { box-shadow: none; break-inside: avoid; border-color: #ccc; }
   .finding .body { display: grid !important; }
 }
+
+/* ---------- motion ---------- */
+/* arrival: page parts rise in, 40ms apart; "backwards" fill so hover transforms still work afterwards */
+.rise { animation: rise .45s var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 40ms); }
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+a.card { transition: transform var(--t) var(--ease-out), border-color var(--t), box-shadow var(--t); }
+a.card:hover { transform: translateY(-3px); border-color: var(--border-strong); }
+a.card:active { transform: translateY(-1px) scale(.99); }
+.finding[open] .body { animation: rise .28s var(--ease-out) backwards; }
+.finding summary { transition: background var(--t-fast); }
+.chips .chip { transition: background var(--t-fast), border-color var(--t-fast), transform var(--t-fast); }
+.chips .chip:active { transform: scale(.95); }
+.ring .center b { font-variant-numeric: tabular-nums; }
+/* charts: line draws in, then the fill and end dot fade up */
+.chart svg.draw .line:not([stroke-dasharray]) { stroke-dasharray: 1; stroke-dashoffset: 1; animation: drawLine 1s var(--ease-out) .15s forwards; }
+.chart svg.draw .area, .chart svg.draw circle { animation: fadeIn .5s var(--ease-out) .7s backwards; }
+@keyframes drawLine { to { stroke-dashoffset: 0; } }
+@keyframes fadeIn { from { opacity: 0; } }
+/* map: links fade in, devices pop in one by one, live dots, pulses on the router and risky devices */
+.map svg.enter .edge { animation: fadeIn .5s var(--ease-out) backwards; animation-delay: calc(var(--i) * 45ms + 150ms); }
+.map svg.enter .nb { animation: nodeIn .55s var(--ease-spring) backwards; animation-delay: calc(var(--i) * 45ms + 80ms); }
+.map .nb { transform-box: fill-box; transform-origin: center; transition: transform var(--t) var(--ease-spring); }
+.map .node:hover .nb, .map .node:focus-visible .nb { transform: scale(1.08); }
+@keyframes nodeIn { from { opacity: 0; transform: scale(.5); } }
+.map .pkt { fill: var(--primary); }
+.map .pkt.high { fill: var(--bad); } .map .pkt.medium { fill: var(--warn); }
+.map .halo { fill: none; stroke: var(--primary); stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: halo 2.6s var(--ease-out) infinite; }
+.map .node.high .halo { stroke: var(--bad); animation-duration: 1.8s; }
+@keyframes halo { from { transform: scale(1); opacity: .6; } to { transform: scale(1.9); opacity: 0; } }

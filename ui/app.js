@@ -3,6 +3,7 @@
 
 // ---------- basics ----------
 const $ = (s, r = document) => r.querySelector(s);
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)");
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const icon = (n, cls = "") => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
@@ -38,7 +39,8 @@ function toast(msg, kind = "good") {
   el.className = `toast ${kind}`;
   el.innerHTML = `${icon(kind === "bad" ? "high" : kind === "info" ? "info" : "good")}<span>${esc(msg)}</span>`;
   $("#toasts").append(el);
-  if (kind !== "bad") setTimeout(() => el.remove(), 4500); else el.addEventListener("click", () => el.remove());
+  const bye = () => { el.classList.add("out"); setTimeout(() => el.remove(), 180); };
+  if (kind !== "bad") setTimeout(bye, 4500); else el.addEventListener("click", bye);
 }
 const saveSetting = (k, v) => { S.settings[k] = v; api("/api/settings", { [k]: v }).catch(() => {}); };
 
@@ -80,9 +82,10 @@ function render() {
   if (S.job && S.job.view && S.scanView) { m.innerHTML = scanView(); bindScanView(); updateScan([]); return; }
   if (!S.last && page !== "history") { m.innerHTML = firstRun(); bindFirstRun(); return; }
   const fn = { overview: pOverview, connection: pConnection, devices: pDevices, router: pRouter, nearby: pNearby, internet: pInternet, pc: pPC, history: pHistory }[page] || pOverview;
+  const entering = page !== S.shownPage; S.shownPage = page;  // motion only when arriving, not on filter/sort re-renders
   m.innerHTML = fn();
   bind[page] && bind[page]();
-  bindCommon();
+  bindCommon(entering);
 }
 
 // ---------- scanning ----------
@@ -191,11 +194,11 @@ function lineChart(cfg) {
   return `<div class="chart" data-chart="${id}" role="img" aria-label="${esc(label)}" style="height:${h}px"></div>
     <div class="legend">${series.map(s => `<span><i class="${s.dash ? "dash" : ""}" style="background:${s.color};color:${s.color}"></i>${esc(s.label)}</span>`).join("")}</div>`;
 }
-function mountCharts(root = document) {
-  root.querySelectorAll("[data-chart]").forEach(b => { drawChart(b); chartRO.observe(b); });
+function mountCharts(root = document, animate = false) {
+  root.querySelectorAll("[data-chart]").forEach(b => { drawChart(b, animate && !REDUCED.matches); chartRO.observe(b); });
   for (const k of CHARTS.keys()) if (!document.querySelector(`[data-chart="${k}"]`)) CHARTS.delete(k);
 }
-function drawChart(box) {
+function drawChart(box, animate = false) {
   const cfg = CHARTS.get(box.dataset.chart), W = Math.round(box.clientWidth);
   if (!cfg || !W || +box.dataset.w === W) return;
   box.dataset.w = W;
@@ -214,9 +217,9 @@ function drawChart(box) {
     const valid = pts.filter(Boolean);
     const area = s.area && valid.length > 1 ? `<path class="area" fill="${s.color}" d="M${valid[0][0]},${y(min)} ${valid.map(p => `L${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ")} L${valid.at(-1)[0]},${y(min)}Z"/>` : "";
     const last = valid.at(-1);
-    return `${area}<path class="line" stroke="${s.color}" ${s.dash ? 'stroke-dasharray="5 4"' : ""} d="${d}"/>${last ? `<circle cx="${last[0]}" cy="${last[1]}" r="3.5" fill="${s.color}"/>` : ""}`;
+    return `${area}<path class="line" stroke="${s.color}" ${s.dash ? 'stroke-dasharray="5 4"' : animate ? 'pathLength="1"' : ""} d="${d}"/>${last ? `<circle cx="${last[0]}" cy="${last[1]}" r="3.5" fill="${s.color}"/>` : ""}`;
   }).join("");
-  box.innerHTML = `<svg viewBox="0 0 ${W} ${h}" width="${W}" height="${h}" aria-hidden="true">${grid}${paths}${xLabel ? `<text x="${W - P.r}" y="${h - 4}" text-anchor="end">${esc(xLabel)}</text>` : ""}</svg>`;
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${h}" width="${W}" height="${h}" aria-hidden="true" ${animate ? 'class="draw"' : ""}>${grid}${paths}${xLabel ? `<text x="${W - P.r}" y="${h - 4}" text-anchor="end">${esc(xLabel)}</text>` : ""}</svg>`;
 }
 function dataTable(headers, rows, label = "Show data table") {
   return `<details class="data"><summary>${esc(label)}</summary><div class="table-wrap"><table><thead><tr>${headers.map(h => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td class="num">${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>`;
@@ -234,20 +237,25 @@ const mapRO = new ResizeObserver(() => drawMap());
 function drawMap() {
   const box = $("#netMap"); if (!box || !S.last) return;
   const W = Math.round(box.clientWidth); if (!W || +box.dataset.w === W) return;
+  const first = !box.dataset.w, motion = !REDUCED.matches;  // pop-in only on the first draw, not on resize
   box.dataset.w = W;
   const small = W < 560, H = small ? 420 : 380, rN = small ? 22 : 26, rG = small ? 28 : 34;
   const devs = S.last.devices, gw = devs.find(d => d.gateway), others = devs.filter(d => !d.gateway), cx = W / 2, cy = H / 2;
   const rx = Math.min(cx - rN - (small ? 34 : 70), 300), ry = cy - rN - 28;
   const maxCh = Math.max(10, Math.min(26, Math.floor((others.length > 1 ? 2 * Math.PI * Math.min(rx, ry) / others.length : W) / 7)));
   const risk = d => (d.ports || []).some(p => (PORT_INFO[p] || [])[1] === "high") && !d.me ? "high" : (d.ports || []).some(p => (PORT_INFO[p] || [])[1] === "medium") && !d.me ? "medium" : "";
-  const node = (d, x, y, r) => { const name = String(devName(d)), ic = Math.round(r * 0.95);
-    return `<g class="node ${d.gateway ? "router" : ""} ${d.me ? "me" : ""} ${risk(d)}" transform="translate(${x.toFixed(1)},${y.toFixed(1)})" tabindex="0" role="button" data-dev="${esc(devKey(d))}" aria-label="${esc(name)}, ${esc(d.type_label)}, ${esc(d.ip)}${risk(d) ? ", has risky open ports" : ""}">
-      <circle class="bg" r="${r}"/><svg class="i" viewBox="0 0 24 24" x="${-ic / 2}" y="${-ic / 2}" width="${ic}" height="${ic}" style="width:${ic}px;height:${ic}px"><use href="#i-${TYPE_ICON[d.type] || "unknown"}"/></svg>
-      <text y="${r + 17}">${esc(name.length > maxCh ? name.slice(0, maxCh - 1) + "…" : name)}</text><title>${esc(name)} · ${esc(d.ip)}</title></g>`; };
+  const node = (d, x, y, r, i) => { const name = String(devName(d)), ic = Math.round(r * 0.95), rk = risk(d);
+    return `<g class="node ${d.gateway ? "router" : ""} ${d.me ? "me" : ""} ${rk}" transform="translate(${x.toFixed(1)},${y.toFixed(1)})" tabindex="0" role="button" data-dev="${esc(devKey(d))}" aria-label="${esc(name)}, ${esc(d.type_label)}, ${esc(d.ip)}${rk ? ", has risky open ports" : ""}"><g class="nb" style="--i:${i}">
+      ${d.gateway || rk === "high" ? `<circle class="halo" r="${r}"/>` : ""}<circle class="bg" r="${r}"/><svg class="i" viewBox="0 0 24 24" x="${-ic / 2}" y="${-ic / 2}" width="${ic}" height="${ic}" style="width:${ic}px;height:${ic}px"><use href="#i-${TYPE_ICON[d.type] || "unknown"}"/></svg>
+      <text y="${r + 17}">${esc(name.length > maxCh ? name.slice(0, maxCh - 1) + "…" : name)}</text><title>${esc(name)} · ${esc(d.ip)}</title></g></g>`; };
+  // one dot per link, travelling to or from the router at its own pace: reads as live traffic
+  const pkt = ([d, x, y], i) => { if (!motion) return ""; const dur = (2.2 + (i * 0.37) % 1.4).toFixed(2), out = i % 2, a = out ? `${cx},${cy}` : `${x.toFixed(1)},${y.toFixed(1)}`, b = out ? `${x.toFixed(1)},${y.toFixed(1)}` : `${cx},${cy}`;
+    return `<circle class="pkt ${risk(d)}" r="2.6"><animateMotion dur="${dur}s" begin="${(-i * 0.61).toFixed(2)}s" repeatCount="indefinite" path="M${a} L${b}"/><animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.15;.8;1" dur="${dur}s" begin="${(-i * 0.61).toFixed(2)}s" repeatCount="indefinite"/></circle>`; };
   const pos = others.map((d, i) => { const a = -Math.PI / 2 + i * 2 * Math.PI / Math.max(1, others.length); return [d, cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]; });
-  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
-    ${pos.map(([, x, y]) => `<line class="edge" x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}"/>`).join("")}
-    ${pos.map(([d, x, y]) => node(d, x, y, rN)).join("")}${gw ? node(gw, cx, cy, rG) : ""}</svg>`;
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" ${first && motion ? 'class="enter"' : ""}>
+    ${pos.map(([, x, y], i) => `<line class="edge" style="--i:${i}" x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}"/>`).join("")}
+    ${pos.map(pkt).join("")}
+    ${pos.map(([d, x, y], i) => node(d, x, y, rN, i + 1)).join("")}${gw ? node(gw, cx, cy, rG, 0) : ""}</svg>`;
 }
 
 // ---------- first run ----------
@@ -633,9 +641,31 @@ const bind = {
     const b = $("#clearHist"); if (b) b.onclick = () => confirmBox("Clear scan history?", "This deletes the saved list of past scans on this PC. Device names are kept. This can't be undone.", "Clear history", async () => { await api("/api/clear-history", {}); S.history = []; toast("History cleared"); render(); });
   },
 };
-function bindCommon() {
+function bindCommon(entering) {
   const m = $("#netMap"); if (m) mapRO.observe(m);
-  mountCharts();
+  mountCharts(document, entering);
+  if (entering && !REDUCED.matches) {
+    $$("#main .page-head, #main .card, #main .notice").slice(0, 16).forEach((el, i) => { el.style.setProperty("--i", i); el.classList.add("rise"); });
+    countUp();
+  }
+}
+// ---------- motion (ui-ux-pro-max: transform/opacity only, 30-50ms stagger, decelerate in, honour reduced motion) ----------
+let countTok = 0;
+function countUp() {
+  const tok = ++countTok;  // a newer page cancels older count-ups
+  $$("#main .stat .value, #main .tally b, #main .ring .center b").forEach(el => {
+    const tn = [...el.childNodes].find(n => n.nodeType === 3 && n.textContent.trim()); if (!tn) return;
+    const raw = tn.textContent.trim(); if (!/^(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/.test(raw)) return;
+    const target = parseFloat(raw.replace(/,/g, "")), dec = (raw.split(".")[1] || "").length, t0 = performance.now(), D = 750;
+    const show = v => raw.includes(",") ? Math.round(v).toLocaleString("en-US") : v.toFixed(dec);
+    const step = now => {
+      if (tok !== countTok || !tn.isConnected) { tn.textContent = raw; return; }
+      const k = Math.min(1, (now - t0) / D);
+      tn.textContent = k < 1 ? show(target * (1 - Math.pow(1 - k, 3))) : raw;
+      if (k < 1) requestAnimationFrame(step);
+    };
+    tn.textContent = show(0); requestAnimationFrame(step);
+  });
 }
 // one delegated listener, so redrawn content (the map) keeps working
 $("#main").addEventListener("click", e => { const el = e.target.closest("[data-dev]"); if (el) openDevice(el.dataset.dev); });
