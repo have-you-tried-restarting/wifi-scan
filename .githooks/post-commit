@@ -1,0 +1,17 @@
+#!/bin/sh
+# after each commit, swap its timestamps for utc ones so the history
+# never shows your timezone or what hours you work.
+
+[ "$PRIVACY_AMENDING" = 1 ] && exit 0
+
+GD=$(git rev-parse --git-dir)
+# leave rebases alone (amending mid-rebase confuses it). pre-push catches
+# anything that slips through, and tools/privacy/fix-dates.sh repairs it.
+if [ -d "$GD/rebase-merge" ] || [ -d "$GD/rebase-apply" ]; then exit 0; fi
+
+sh "$(git rev-parse --show-toplevel)/tools/privacy/redate-head.sh"
+
+# git lfs wants this hook too. calling it here means it never needs to
+# replace this file with its own.
+command -v git-lfs >/dev/null 2>&1 && git lfs post-commit "$@"
+exit 0

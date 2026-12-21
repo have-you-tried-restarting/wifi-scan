@@ -1,0 +1,22 @@
+# this computer only
+CLAUDE.local.md
+.claude/
+*.lnk
+
+# never commit logins or secrets
+*.env
+.env
+
+# saved scan results would show your network
+*.log
+*.txt
+
+# python
+__pycache__/
+*.pyc
+
+# editors and windows
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

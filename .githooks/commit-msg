@@ -1,0 +1,25 @@
+#!/bin/sh
+# checks the commit message: no denylisted words, no emails (so no
+# co-author trailers), no claude session links, no timezones or personal paths.
+
+ROOT=$(git rev-parse --show-toplevel)
+. "$ROOT/tools/privacy/lib.sh"
+
+load_denylist || exit 1
+msg=$(mktemp)
+grep -v '^#' "$1" > "$msg"
+
+fail=0
+scan_text "commit message" "$msg" generic || fail=1
+if grep -q -i -E "$SESSION_RE" "$msg"; then
+  priv_fail "commit message has a claude session link. remove it (it's tied to a personal account)"
+  fail=1
+fi
+if grep -q -i -E '^co-authored-by:' "$msg"; then
+  priv_fail "commit message has a co-authored-by line. this repo doesn't use them"
+  fail=1
+fi
+
+rm -f "$msg" "$DENY"
+[ "$fail" -eq 0 ] || { printf '\n  commit blocked by the message check.\n\n' >&2; exit 1; }
+exit 0

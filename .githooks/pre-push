@@ -1,0 +1,113 @@
+#!/bin/sh
+# last line of defence before anything leaves this computer.
+# checks every commit and tag being pushed, even ones made with --no-verify
+# or by another tool: identity, utc dates, messages, and the added lines.
+
+ROOT=$(git rev-parse --show-toplevel)
+. "$ROOT/tools/privacy/lib.sh"
+cd "$ROOT" || exit 1
+
+load_denylist || exit 1
+want_n=$(git config --get privacy.name)
+want_e=$(git config --get privacy.email)
+if [ -z "$want_n" ] || [ -z "$want_e" ]; then
+  priv_fail "this clone isn't set up. run: sh tools/privacy/setup.sh"
+  exit 1
+fi
+quantize=$(git config --get privacy.quantize || echo true)
+remote=$1
+# read the ref list once: both our checks and git lfs need it.
+refs=$(cat)
+zero=0000000000000000000000000000000000000000
+fail=0
+US=$(printf '\037')
+
+check_date() {
+  label=$1; d=$2
+  case "$d" in
+    *" +0000") ;;
+    *) priv_fail "$label has timezone offset '${d##* }', not +0000"; return 1 ;;
+  esac
+  if [ "$quantize" = true ]; then
+    ts=${d% *}
+    if [ $(( ts % 86400 )) -ne 0 ]; then
+      priv_fail "$label has a time of day on it (privacy.quantize is on)"
+      return 1
+    fi
+  fi
+  return 0
+}
+
+check_commit() {
+  c=$1; short=$(git rev-parse --short "$c"); cbad=0
+  info=$(git log -1 --format="%an$US%ae$US%cn$US%ce$US%ad$US%cd" --date=raw "$c")
+  IFS="$US" read -r an ae cn ce ad cd <<EOF
+$info
+EOF
+  [ "$an" = "$want_n" ] && [ "$ae" = "$want_e" ] || { priv_fail "commit $short author is '$an <$ae>'"; cbad=1; }
+  [ "$cn" = "$want_n" ] && [ "$ce" = "$want_e" ] || { priv_fail "commit $short committer is '$cn <$ce>'"; cbad=1; }
+  check_date "commit $short author date" "$ad" || cbad=1
+  check_date "commit $short commit date" "$cd" || cbad=1
+
+  msg=$(mktemp)
+  git log -1 --format=%B "$c" > "$msg"
+  scan_text "commit $short message" "$msg" generic || cbad=1
+  grep -q -i -E "$SESSION_RE|^co-authored-by:" "$msg" && { priv_fail "commit $short message has a session link or co-author line"; cbad=1; }
+  rm -f "$msg"
+
+  files=$(mktemp)
+  git show --name-only --format= "$c" > "$files"
+  if grep -q -E "$LOCAL_ONLY_RE" "$files"; then
+    priv_fail "commit $short adds a local-only file: $(grep -E "$LOCAL_ONLY_RE" "$files" | tr '\n' ' ')"
+    cbad=1
+  fi
+  rm -f "$files"
+
+  added=$(mktemp)
+  git show --format= --text -U0 --no-color --no-ext-diff "$c" | grep -a '^+' | grep -a -v '^+++ ' | cut -c2- > "$added"
+  scan_text "commit $short changes" "$added" denylist-only || cbad=1
+  rm -f "$added"
+  return $cbad
+}
+
+check_tag() {
+  t=$1
+  [ "$(git cat-file -t "$t")" = tag ] || return 0
+  tbad=0
+  tagger=$(git cat-file -p "$t" | sed -n 's/^tagger //p')
+  who=$(printf '%s' "$tagger" | sed 's/ [0-9]* [+-][0-9]*$//')
+  d=$(printf '%s' "$tagger" | grep -o -E '[0-9]+ [+-][0-9]{4}$')
+  [ "$who" = "$want_n <$want_e>" ] || { priv_fail "tag tagger is '$who'"; tbad=1; }
+  check_date "tag date" "$d" || tbad=1
+  msg=$(mktemp)
+  git cat-file -p "$t" | sed '1,/^$/d' > "$msg"
+  scan_text "tag message" "$msg" generic || tbad=1
+  rm -f "$msg"
+  return $tbad
+}
+
+while read -r lref lsha rref rsha; do
+  [ "$lsha" = "$zero" ] && continue
+  case "$rref" in refs/tags/*) check_tag "$lsha" || fail=1 ;; esac
+  if [ "$rsha" = "$zero" ]; then
+    commits=$(git rev-list "$lsha" --not --remotes="$remote")
+  else
+    commits=$(git rev-list "$rsha..$lsha")
+  fi
+  for c in $commits; do
+    check_commit "$c" || fail=1
+  done
+done <<EOF
+$refs
+EOF
+
+rm -f "$DENY"
+if [ "$fail" -ne 0 ]; then
+  printf '\n  push blocked. nothing was sent.\n  wrong dates or name on unpushed commits? run: sh tools/privacy/fix-dates.sh\n\n' >&2
+  exit 1
+fi
+# upload lfs files (models, audio, images) only after the privacy checks pass.
+if command -v git-lfs >/dev/null 2>&1 && [ -n "$refs" ]; then
+  printf '%s\n' "$refs" | git lfs pre-push "$@" || exit 1
+fi
+exit 0

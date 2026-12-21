@@ -1,0 +1,9 @@
+#!/bin/sh
+# rebases (including `git pull --rebase`) re-stamp commits with your local
+# timezone and skip post-commit, so after a rebase finishes, re-fix the dates
+# on anything that hasn't been pushed yet.
+
+[ "$1" = rebase ] || exit 0
+[ "$PRIVACY_AMENDING" = 1 ] && exit 0
+[ "$PRIVACY_FIXING" = 1 ] && exit 0
+PRIVACY_FIXING=1 sh "$(git rev-parse --show-toplevel)/tools/privacy/fix-dates.sh" --from-hook

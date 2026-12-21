@@ -1,0 +1,56 @@
+#!/bin/sh
+# runs before every commit. blocks anything that could point back to the dev:
+# the wrong name/email, local-only files, denylisted words, personal paths,
+# timezones, stray emails, and identifying metadata in images/audio.
+# details: docs/PRIVACY.md
+
+ROOT=$(git rev-parse --show-toplevel)
+. "$ROOT/tools/privacy/lib.sh"
+cd "$ROOT" || exit 1
+
+fail=0
+check_identity || fail=1
+load_denylist || exit 1
+
+list=$(mktemp)
+git diff --cached --name-only --diff-filter=ACMR > "$list"
+
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+
+  if printf '%s\n' "$f" | grep -q -E "$LOCAL_ONLY_RE"; then
+    priv_fail "$f is a local-only file and must never be committed. unstage it: git restore --staged \"$f\""
+    fail=1
+    continue
+  fi
+
+  # the file's name/path itself
+  if printf '%s\n' "$f" | grep -q -i -w -F -f "$DENY"; then
+    priv_fail "the file name '$f' contains something from your denylist"
+    fail=1
+  fi
+
+  if is_binary_path "$f"; then
+    # binaries (and lfs pointers) get scanned straight from the working folder
+    scan_binary "$f" || fail=1
+    continue
+  fi
+
+  # only the lines this commit adds
+  added=$(mktemp)
+  git diff --cached --text -U0 --no-color --no-ext-diff -- "$f" | grep -a '^+' | grep -a -v '^+++ ' | cut -c2- > "$added"
+  if generic_exempt "$f"; then
+    scan_text "$f" "$added" denylist-only || fail=1
+  else
+    scan_text "$f" "$added" generic || fail=1
+  fi
+  rm -f "$added"
+done < "$list"
+
+rm -f "$list" "$DENY"
+
+if [ "$fail" -ne 0 ]; then
+  printf '\n  commit blocked. fix the lines above, then commit again.\n\n' >&2
+  exit 1
+fi
+exit 0
