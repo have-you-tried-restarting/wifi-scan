@@ -37,12 +37,38 @@ async function api(path, body) {
 function toast(msg, kind = "good") {
   const el = document.createElement("div");
   el.className = `toast ${kind}`;
+  if (kind === "bad") sfx("warn");
   el.innerHTML = `${icon(kind === "bad" ? "high" : kind === "info" ? "info" : "good")}<span>${esc(msg)}</span>`;
   $("#toasts").append(el);
   const bye = () => { el.classList.add("out"); setTimeout(() => el.remove(), 180); };
   if (kind !== "bad") setTimeout(bye, 4500); else el.addEventListener("click", bye);
 }
 const saveSetting = (k, v) => { S.settings[k] = v; api("/api/settings", { [k]: v }).catch(() => {}); };
+
+// ---------- sound: tiny synthesized cues, no audio files ----------
+// each note: [frequency Hz, length s, volume, start offset s]
+const TONES = { tap: [[1250, .03, .022]], start: [[523, .1, .05], [784, .16, .05, .09]], blip: [[988, .07, .028]],
+  warn: [[392, .11, .045], [311, .18, .045, .1]], done: [[523, .14, .04], [659, .14, .04, .11], [784, .34, .04, .22]] };
+let actx; const lastSfx = {};
+function sfx(name) {
+  if (S.settings.sound === false) return;
+  const now = performance.now(); if (now - (lastSfx[name] || 0) < 90) return;  // a burst of events plays once
+  lastSfx[name] = now;
+  try {
+    actx = actx || new AudioContext();
+    if (actx.state === "suspended") actx.resume();
+    for (const [f, dur, vol, at = 0] of TONES[name]) {
+      const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime + at;
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .008); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+      o.connect(g).connect(actx.destination); o.start(t); o.stop(t + dur + .02);
+    }
+  } catch { /* no audio device: stay silent */ }
+}
+document.addEventListener("click", e => {
+  const el = e.target.closest("button, a, summary, [role=button], tr.clickable");
+  if (el && !el.disabled && !el.closest("#scanBtn, #heroScan, #soundBtn")) sfx("tap");
+}, true);
 
 // ---------- routing ----------
 const PAGES = [
@@ -91,6 +117,7 @@ function render() {
 // ---------- scanning ----------
 async function startScan(internet = S.settings.internet) {
   if (S.job && S.job.state === "running") return;
+  sfx("start");
   try {
     const { job } = await api("/api/scan", { internet: !!internet });
     await follow(job, res => { S.last = res; toast(`Scan finished: ${res.score.value}/100 (${res.score.grade})`); refreshState(); }, true);
@@ -110,6 +137,7 @@ async function follow(id, onDone, view = false) {
     if (j.state === "error") { S.job = null; S.scanView = false; toast(j.error, "bad"); render(); return; }
     if (j.state === "done") {
       if (view && S.scanView) { updateScan([]); await new Promise(r => setTimeout(r, 1100)); }  // let the user see it finish
+      if (view) sfx("done");
       S.job = null; S.scanView = false; onDone(j.result); render(); return;
     }
   }
@@ -155,7 +183,9 @@ function updateScan(fresh) {
   $("#scCounts").innerHTML = stat(c.devices, "Devices") + stat(c.to_check != null ? `${c.checked || 0}/${c.to_check}` : null, "Checked")
     + stat(c.ports, "Open ports") + stat(c.networks, "Nearby APs");
   const all = j.events, feed = $("#scFeed");
-  if (!fresh.length && !feed.children.length) { fresh = all; S.seenIps = new Set(); }  // view (re)opened mid-scan: redraw everything
+  const replay = !fresh.length && !feed.children.length;
+  if (replay) { fresh = all; S.seenIps = new Set(); }  // view (re)opened mid-scan: redraw everything, silently
+  if (!replay) { if (fresh.some(e => e.kind === "warn")) sfx("warn"); else if (fresh.some(e => e.kind === "found")) sfx("blip"); }
   fresh.forEach(e => {
     const [ic, cls] = FEED[e.kind] || FEED.info, li = document.createElement("li");
     li.className = `ev ${cls}`;
@@ -708,6 +738,8 @@ function applyTheme() {
   const t = S.settings.theme || "dark";
   document.documentElement.dataset.theme = t;
   $("#themeBtn").innerHTML = `${icon(t === "dark" ? "sun" : "moon")} ${t === "dark" ? "Light" : "Dark"} theme`;
+  const on = S.settings.sound !== false, sb = $("#soundBtn");
+  sb.innerHTML = `${icon(on ? "volume" : "volume-x")} Sound ${on ? "on" : "off"}`; sb.setAttribute("aria-pressed", on);
   document.body.classList.toggle("hide-sensitive", !!S.settings.hide);
   $("#hideToggle").checked = !!S.settings.hide;
 }
@@ -716,6 +748,7 @@ const ACTIONS = () => [
   { label: "Start a scan", icon: "refresh", key: "S", run: () => startScan() },
   { label: "Scan with internet tests", icon: "globe", run: () => startScan(true) },
   { label: "Toggle light / dark theme", icon: "sun", run: () => { saveSetting("theme", (S.settings.theme || "dark") === "dark" ? "light" : "dark"); applyTheme(); } },
+  { label: "Turn sound on / off", icon: "volume", run: toggleSound },
   { label: "Hide / show private details", icon: "eye-off", run: () => { saveSetting("hide", !S.settings.hide); applyTheme(); } },
   { label: "Print report", icon: "printer", run: () => { location.hash = "#/overview"; setTimeout(() => { $$("details.finding").forEach(d => d.open = true); window.print(); }, 200); } },
 ];
@@ -738,6 +771,8 @@ document.addEventListener("keydown", e => {
   else if (e.key === "/" && route() === "devices") { e.preventDefault(); $("#devQ").focus(); }
   else if (e.key === "?") openPalette();
 });
+const toggleSound = () => { saveSetting("sound", S.settings.sound === false); applyTheme(); sfx("tap"); };
+$("#soundBtn").onclick = toggleSound;
 $("#themeBtn").onclick = () => { saveSetting("theme", (S.settings.theme || "dark") === "dark" ? "light" : "dark"); applyTheme(); };
 $("#hideToggle").onchange = e => { saveSetting("hide", e.target.checked); applyTheme(); };
 $("#palBtn").onclick = openPalette;

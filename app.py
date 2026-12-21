@@ -194,7 +194,7 @@ class Handler(BaseHTTPRequestHandler):
             store.update(lambda d: d["checklist"].__setitem__(key, bool(body.get("done"))))
             return self._send(200, {"ok": True})
         if path == "/api/settings":
-            allowed = {k: body[k] for k in ("theme", "internet", "hide", "density") if k in body and isinstance(body[k], (str, bool))}
+            allowed = {k: body[k] for k in ("theme", "internet", "hide", "density", "sound") if k in body and isinstance(body[k], (str, bool))}
             store.update(lambda d: d["settings"].update(allowed))
             return self._send(200, {"ok": True})
         if path == "/api/wol":

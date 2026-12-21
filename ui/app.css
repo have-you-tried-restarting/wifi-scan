@@ -2,6 +2,7 @@
    Style: dark data-dense dashboard (security/dev-tool profile), light theme paired.
    Tokens are semantic; components never use raw hex. 4/8px spacing scale. */
 :root {
+  --cyan: #22d3ee;
   --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Inter", Roboto, sans-serif;
   --mono: "Cascadia Mono", "JetBrains Mono", "SF Mono", Consolas, ui-monospace, monospace;
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
@@ -24,12 +25,13 @@
   --shadow: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 8px 24px rgba(0, 0, 0, .35);
 }
 [data-theme="light"] {
+  --cyan: #0e7490;
   color-scheme: light;
   --bg: #f1f5f9; --surface: #ffffff; --card: #ffffff; --card-2: #f8fafc; --hover: #eef2f7;
   --border: #e2e8f0; --border-strong: #cbd5e1;
   --fg: #0f172a; --fg-2: #334155; --muted: #526077;
   --primary: #1d4ed8; --primary-strong: #1e40af; --on-primary: #ffffff; --ring: #2563eb;
-  --good: #15803d; --good-bg: #dcfce7; --warn: #a16207; --warn-bg: #fef3c7;
+  --good: #15803d; --good-bg: #dcfce7; --warn: #92400e; --warn-bg: #fef3c7;
   --bad: #b91c1c; --bad-bg: #fee2e2; --low: #4338ca; --low-bg: #e0e7ff; --info: #475569; --info-bg: #f1f5f9;
   --chart-1: #2563eb; --chart-2: #d97706; --chart-3: #16a34a; --chart-4: #db2777; --grid: #e2e8f0;
   --shadow: 0 1px 2px rgba(15, 23, 42, .06), 0 4px 16px rgba(15, 23, 42, .06);
@@ -262,7 +264,7 @@ details.data td, details.data th { padding: 6px var(--s3); }
 
 /* ---------- progress ---------- */
 .progress { position: fixed; left: 0; right: 0; top: 0; height: 3px; z-index: 100; pointer-events: none; }
-.progress i { display: block; height: 100%; background: linear-gradient(90deg, var(--primary-strong), #22d3ee); width: 0; transition: width var(--t-slow) var(--ease-out); }
+.progress i { display: block; height: 100%; background: linear-gradient(90deg, var(--primary-strong), var(--cyan)); width: 0; transition: width var(--t-slow) var(--ease-out); }
 .scanning { display: flex; align-items: center; gap: var(--s3); font: inherit; font-size: 13.5px; color: var(--fg-2); min-width: 0; min-height: 36px; padding: 0 var(--s3); border-radius: 999px; border: 1px solid var(--border); background: var(--card-2); cursor: pointer; transition: background var(--t-fast), border-color var(--t-fast); }
 .scanning:hover, .scanning[aria-current] { background: var(--hover); border-color: var(--primary); }
 .scanning .spin { width: 14px; height: 14px; color: var(--primary); }
@@ -283,10 +285,10 @@ details.data td, details.data th { padding: 6px var(--s3); }
 .radar2 .core { position: absolute; inset: 41%; border-radius: 50%; display: grid; place-items: center; background: var(--primary-strong); color: #fff; box-shadow: 0 0 0 6px color-mix(in srgb, var(--primary) 20%, transparent); }
 .radar2 .core svg.i { width: 55%; height: 55%; position: static; }
 .blip circle { fill: var(--primary); }
-.blip.found circle, .blip.info circle { fill: #22d3ee; } .blip.warn circle { fill: var(--warn); } .blip.good circle { fill: var(--good); }
+.blip.found circle, .blip.info circle { fill: var(--cyan); } .blip.warn circle { fill: var(--warn); } .blip.good circle { fill: var(--good); }
 .blip.router circle { fill: var(--primary-strong); } .blip.router .ring { color: var(--primary); }
 .blip > circle:last-of-type { animation: blipIn .5s var(--ease-out) both; transform-box: fill-box; transform-origin: center; }
-.blip .ring { fill: none !important; stroke: currentColor; color: #22d3ee; stroke-width: 1.5; animation: blipRing 1.6s var(--ease-out) both; transform-box: fill-box; transform-origin: center; }
+.blip .ring { fill: none !important; stroke: currentColor; color: var(--cyan); stroke-width: 1.5; animation: blipRing 1.6s var(--ease-out) both; transform-box: fill-box; transform-origin: center; }
 @keyframes blipIn { from { transform: scale(0); } 60% { transform: scale(1.5); } }
 @keyframes blipRing { from { transform: scale(1); opacity: .9; } to { transform: scale(4); opacity: 0; } }
 .scan-pct { display: flex; align-items: baseline; gap: var(--s3); }
@@ -294,7 +296,7 @@ details.data td, details.data th { padding: 6px var(--s3); }
 .scan-pct span { color: var(--muted); }
 .scan-bar { width: 100%; height: 6px; border-radius: 999px; background: var(--card-2); overflow: hidden; }
 .scan-bar i { display: block; height: 100%; width: 0; border-radius: inherit; transition: width .5s var(--ease-out);
-  background: linear-gradient(90deg, var(--primary-strong), #22d3ee, var(--primary-strong)); background-size: 200% 100%; animation: shimmer 1.6s linear infinite; }
+  background: linear-gradient(90deg, var(--primary-strong), var(--cyan), var(--primary-strong)); background-size: 200% 100%; animation: shimmer 1.6s linear infinite; }
 .scan-counts { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--s3); width: 100%; margin: 0; }
 .scan-counts div { background: var(--card-2); border-radius: var(--r-md); padding: var(--s3); }
 .scan-counts dt { font-size: 12px; color: var(--muted); }
@@ -318,7 +320,7 @@ details.data td, details.data th { padding: 6px var(--s3); }
 .ev:first-child { background: color-mix(in srgb, var(--primary) 8%, transparent); }
 .ev .t { color: var(--muted); font-size: 12px; text-align: right; padding-top: 1px; }
 .ev svg.i { width: 16px; height: 16px; margin-top: 1px; }
-.ev.found svg.i { color: #22d3ee; } .ev.good svg.i { color: var(--good); } .ev.warn svg.i { color: var(--warn); } .ev.info svg.i { color: var(--muted); }
+.ev.found svg.i { color: var(--cyan); } .ev.good svg.i { color: var(--good); } .ev.warn svg.i { color: var(--warn); } .ev.info svg.i { color: var(--muted); }
 .ev span:last-child { overflow-wrap: anywhere; }
 @keyframes evIn { from { opacity: 0; transform: translateY(-6px); } }
 @media (max-width: 1023px) { .scan-grid { grid-template-columns: 1fr; grid-template-areas: "radar" "steps" "feed"; } .feed-card { max-height: 520px; } }
