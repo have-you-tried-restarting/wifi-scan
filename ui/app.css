@@ -96,9 +96,9 @@ svg.i { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none;
 .field label { font-size: 13px; font-weight: 550; color: var(--fg-2); }
 .input { min-height: 38px; padding: 0 var(--s3); border-radius: var(--r-sm); border: 1px solid var(--border-strong); background: var(--surface); color: var(--fg); width: 100%; }
 .input::placeholder { color: var(--muted); }
-.search { position: relative; }
+.search { position: relative; flex: 0 1 320px; min-width: 200px; }
 .search svg.i { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
-.search .input { padding-left: 34px; min-width: 240px; }
+.search .input { padding-left: 34px; width: 100%; min-width: 0; }
 .switch { display: inline-flex; align-items: center; gap: var(--s2); cursor: pointer; font-size: 14px; color: var(--fg-2); min-height: 32px; }
 .switch input { appearance: none; width: 36px; height: 20px; border-radius: 999px; background: var(--border-strong); position: relative; cursor: pointer; transition: background var(--t); margin: 0; flex: none; }
 .switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform var(--t) var(--ease-out); }
@@ -123,11 +123,13 @@ svg.i { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none;
 .card-b { padding: var(--s4) var(--s5) var(--s5); }
 .card-b.flush { padding: var(--s3) 0 var(--s2); }
 .stat { padding: var(--s4) var(--s5); display: grid; gap: 2px; align-content: start; }
+.stat > *, .stat .note .badge { min-width: 0; }
+.stat .note .badge, .kv dd .badge { white-space: normal; }
 .stat .label { display: flex; align-items: center; gap: var(--s2); font-size: 12.5px; color: var(--muted); font-weight: 550; text-transform: uppercase; letter-spacing: .04em; }
 .stat .value { font-size: 26px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.2; margin-top: var(--s1); }
 .stat .value small { font-size: 14px; font-weight: 500; color: var(--muted); margin-left: 2px; }
 .stat .note { font-size: 13px; color: var(--fg-2); display: flex; align-items: center; gap: 6px; }
-.kv { display: grid; grid-template-columns: minmax(140px, 40%) 1fr; gap: 0; margin: 0; }
+.kv { display: grid; grid-template-columns: fit-content(42%) 1fr; gap: 0; margin: 0; }
 .kv dt, .kv dd { padding: 9px 0; border-bottom: 1px solid var(--border); margin: 0; min-width: 0; }
 .kv dt { color: var(--muted); font-size: 13.5px; padding-right: var(--s3); }
 .kv dd { font-size: 14px; overflow-wrap: anywhere; display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
@@ -142,7 +144,7 @@ svg.i { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none;
 .divider { height: 1px; background: var(--border); margin: var(--s4) 0; }
 
 /* ---------- status ---------- */
-.badge { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600; white-space: nowrap; background: var(--info-bg); color: var(--info); }
+.badge { display: inline-flex; align-items: center; gap: 5px; min-height: 24px; max-width: 100%; padding: 3px 9px; line-height: 1.25; border-radius: 999px; font-size: 12.5px; font-weight: 600; white-space: nowrap; flex-wrap: nowrap; background: var(--info-bg); color: var(--info); }
 .badge svg.i { width: 14px; height: 14px; stroke-width: 2.2; }
 .badge.high, .badge.bad { background: var(--bad-bg); color: var(--bad); }
 .badge.medium, .badge.warn { background: var(--warn-bg); color: var(--warn); }
@@ -216,8 +218,9 @@ td.num, th.num { text-align: right; white-space: nowrap; }
 .port.medium { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); background: var(--warn-bg); }
 
 /* ---------- charts ---------- */
-.chart { width: 100%; height: auto; display: block; overflow: visible; }
-.chart text { fill: var(--muted); font-size: 11px; font-family: var(--font); }
+.chart { width: 100%; display: block; }
+.chart > svg { display: block; overflow: visible; }
+.chart text { fill: var(--muted); font-size: 12px; font-family: var(--font); }
 .chart .gridline { stroke: var(--grid); stroke-width: 1; }
 .chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .chart .area { opacity: .16; }
@@ -238,7 +241,8 @@ details.data td, details.data th { padding: 6px var(--s3); }
 @keyframes grow { from { transform: scaleX(0); } }
 
 /* ---------- network map ---------- */
-.map { width: 100%; height: 380px; display: block; }
+.map { width: 100%; min-height: 380px; display: block; overflow: hidden; }
+.map > svg { display: block; overflow: visible; }
 .map .edge { stroke: var(--border-strong); stroke-width: 1.2; }
 .map .node circle.bg { fill: var(--card-2); stroke: var(--border-strong); stroke-width: 1.5; transition: stroke var(--t-fast); }
 .map .node.high circle.bg { stroke: var(--bad); stroke-width: 2.5; }
@@ -248,7 +252,7 @@ details.data td, details.data th { padding: 6px var(--s3); }
 .map .node { cursor: pointer; }
 .map .node:hover circle.bg, .map .node:focus-visible circle.bg { stroke: var(--primary); stroke-width: 3; }
 .map .node:focus { outline: none; }
-.map .node text { fill: var(--fg-2); font-size: 11px; text-anchor: middle; }
+.map .node text { fill: var(--fg-2); font-size: 12.5px; text-anchor: middle; }
 .map .node svg.i { color: var(--fg); }
 .map .node.router svg.i { color: #fff; }
 
@@ -331,13 +335,13 @@ details.data td, details.data th { padding: 6px var(--s3); }
 .hero .opts { display: flex; gap: var(--s4); align-items: center; flex-wrap: wrap; justify-content: center; }
 
 /* ---------- dialog, toast, palette ---------- */
-dialog { border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--card); color: var(--fg); padding: 0; width: min(720px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); box-shadow: 0 24px 64px rgba(0, 0, 0, .5); }
+dialog { overflow-x: hidden; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--card); color: var(--fg); padding: 0; width: min(720px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); box-shadow: 0 24px 64px rgba(0, 0, 0, .5); }
 dialog::backdrop { background: rgba(2, 6, 23, .6); backdrop-filter: blur(2px); }
 dialog[open] { animation: pop var(--t) var(--ease-out); }
 @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.98); } }
 .dlg-h { display: flex; align-items: center; gap: var(--s3); padding: var(--s4) var(--s5); border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--card); z-index: 2; }
 .dlg-h .x { margin-left: auto; }
-.dlg-b { padding: var(--s5); display: grid; gap: var(--s5); }
+.dlg-b { padding: var(--s5); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); }
 .toasts { position: fixed; right: var(--s5); bottom: var(--s5); display: grid; gap: var(--s2); z-index: 1000; }
 .toast { display: flex; gap: var(--s3); align-items: center; padding: var(--s3) var(--s4); background: var(--card); border: 1px solid var(--border-strong); border-radius: var(--r); box-shadow: var(--shadow); font-size: 14px; animation: pop var(--t) var(--ease-out); max-width: 380px; }
 .toast.bad svg.i { color: var(--bad); }

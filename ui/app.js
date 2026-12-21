@@ -180,10 +180,27 @@ async function refreshState() {
 }
 
 // ---------- charts ----------
-function lineChart({ series, h = 180, yMin = 0, yMax, unit = "", xLabel = "" }) {
-  const W = 640, P = { l: 40, r: 12, t: 10, b: 22 };
+// charts are drawn at their box's real pixel width (like the map): a fixed viewBox shrank the axis text to ~8px
+const CHARTS = new Map(), chartRO = new ResizeObserver(es => es.forEach(e => drawChart(e.target)));
+let chartN = 0;
+function lineChart(cfg) {
+  const { series, h = 180, unit = "" } = cfg;
+  if (!series.some(s => s.values.some(v => v != null))) return `<div class="empty">${icon("signal")}<p>Waiting for data…</p></div>`;
+  const id = `c${++chartN}`, label = series.map(s => `${s.label}: latest ${fmt(s.values.filter(v => v != null).at(-1), 1)}${unit}`).join("; ");
+  CHARTS.set(id, cfg);
+  return `<div class="chart" data-chart="${id}" role="img" aria-label="${esc(label)}" style="height:${h}px"></div>
+    <div class="legend">${series.map(s => `<span><i class="${s.dash ? "dash" : ""}" style="background:${s.color};color:${s.color}"></i>${esc(s.label)}</span>`).join("")}</div>`;
+}
+function mountCharts(root = document) {
+  root.querySelectorAll("[data-chart]").forEach(b => { drawChart(b); chartRO.observe(b); });
+  for (const k of CHARTS.keys()) if (!document.querySelector(`[data-chart="${k}"]`)) CHARTS.delete(k);
+}
+function drawChart(box) {
+  const cfg = CHARTS.get(box.dataset.chart), W = Math.round(box.clientWidth);
+  if (!cfg || !W || +box.dataset.w === W) return;
+  box.dataset.w = W;
+  const { series, h = 180, yMin = 0, yMax, xLabel = "" } = cfg, P = { l: 40, r: 12, t: 10, b: 22 };
   const all = series.flatMap(s => s.values.filter(v => v != null));
-  if (!all.length) return `<div class="empty">${icon("signal")}<p>Waiting for data…</p></div>`;
   const max = yMax ?? Math.max(1, ...all) * 1.15, min = yMin;
   const n = Math.max(...series.map(s => s.values.length));
   const x = i => P.l + (n <= 1 ? 0 : i * (W - P.l - P.r) / (n - 1));
@@ -199,9 +216,7 @@ function lineChart({ series, h = 180, yMin = 0, yMax, unit = "", xLabel = "" }) 
     const last = valid.at(-1);
     return `${area}<path class="line" stroke="${s.color}" ${s.dash ? 'stroke-dasharray="5 4"' : ""} d="${d}"/>${last ? `<circle cx="${last[0]}" cy="${last[1]}" r="3.5" fill="${s.color}"/>` : ""}`;
   }).join("");
-  const label = series.map(s => `${s.label}: latest ${fmt(s.values.filter(v => v != null).at(-1), 1)}${unit}`).join("; ");
-  return `<svg class="chart" viewBox="0 0 ${W} ${h}" role="img" aria-label="${esc(label)}">${grid}${paths}${xLabel ? `<text x="${W - P.r}" y="${h - 4}" text-anchor="end">${esc(xLabel)}</text>` : ""}</svg>
-    <div class="legend">${series.map(s => `<span><i class="${s.dash ? "dash" : ""}" style="background:${s.color};color:${s.color}"></i>${esc(s.label)}</span>`).join("")}</div>`;
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${h}" width="${W}" height="${h}" aria-hidden="true">${grid}${paths}${xLabel ? `<text x="${W - P.r}" y="${h - 4}" text-anchor="end">${esc(xLabel)}</text>` : ""}</svg>`;
 }
 function dataTable(headers, rows, label = "Show data table") {
   return `<details class="data"><summary>${esc(label)}</summary><div class="table-wrap"><table><thead><tr>${headers.map(h => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td class="num">${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>`;
@@ -211,18 +226,28 @@ function scoreRing(v, grade) {
   return `<div class="ring" role="img" aria-label="Security score ${v} out of 100, grade ${grade}"><svg viewBox="0 0 120 120"><circle class="track" cx="60" cy="60" r="54" fill="none" stroke-width="10"/><circle class="val" cx="60" cy="60" r="54" fill="none" stroke="${color}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C}" data-off="${C * (1 - v / 100)}"/></svg><div class="center"><b>${v}</b><span>of 100</span></div></div>`;
 }
 function netMap(L) {
-  const devs = L.devices, gw = devs.find(d => d.gateway), others = devs.filter(d => !d.gateway);
-  const W = 760, H = 380, cx = W / 2, cy = H / 2, R = Math.min(150, 70 + others.length * 6);
-  const risk = d => (d.ports || []).some(p => (PORT_INFO[p] || [])[1] === "high") && !d.me ? "high" : (d.ports || []).some(p => (PORT_INFO[p] || [])[1] === "medium") && !d.me ? "medium" : "";
-  const node = (d, x, y, r) => `<g class="node ${d.gateway ? "router" : ""} ${d.me ? "me" : ""} ${risk(d)}" transform="translate(${x},${y})" tabindex="0" role="button" data-dev="${esc(devKey(d))}" aria-label="${esc(devName(d))}, ${esc(d.type_label)}, ${esc(d.ip)}${risk(d) ? ", has risky open ports" : ""}">
-      <circle class="bg" r="${r}"/><svg class="i" x="-11" y="-11" width="22" height="22"><use href="#i-${TYPE_ICON[d.type] || "unknown"}"/></svg>
-      <text y="${r + 15}">${esc(String(devName(d)).slice(0, 18))}</text></g>`;
-  const pos = others.map((d, i) => { const a = -Math.PI / 2 + i * 2 * Math.PI / Math.max(1, others.length); return [d, cx + Math.cos(a) * R * 1.55, cy + Math.sin(a) * R * .95]; });
-  return `<svg class="map" viewBox="0 0 ${W} ${H}" role="group" aria-label="Network map: ${devs.length} devices connected to the router">
-    ${pos.map(([, x, y]) => `<line class="edge" x1="${cx}" y1="${cy}" x2="${x}" y2="${y}"/>`).join("")}
-    ${pos.map(([d, x, y]) => node(d, x, y, 22)).join("")}
-    ${gw ? node(gw, cx, cy, 30) : ""}</svg>
+  // drawn by drawMap() at the box's real pixel width: a fixed viewBox scaled icons and labels down to unreadable sizes
+  return `<div class="map" id="netMap" role="group" aria-label="Network map: ${L.devices.length} devices connected to the router"></div>
     <div class="legend" style="padding:0 var(--s5) var(--s4)"><span><i style="background:var(--good)"></i>This PC</span><span><i style="background:var(--bad)"></i>High-risk port open</span><span><i style="background:var(--warn)"></i>Medium-risk port open</span><span><i style="background:var(--primary)"></i>Router</span></div>`;
+}
+const mapRO = new ResizeObserver(() => drawMap());
+function drawMap() {
+  const box = $("#netMap"); if (!box || !S.last) return;
+  const W = Math.round(box.clientWidth); if (!W || +box.dataset.w === W) return;
+  box.dataset.w = W;
+  const small = W < 560, H = small ? 420 : 380, rN = small ? 22 : 26, rG = small ? 28 : 34;
+  const devs = S.last.devices, gw = devs.find(d => d.gateway), others = devs.filter(d => !d.gateway), cx = W / 2, cy = H / 2;
+  const rx = Math.min(cx - rN - (small ? 34 : 70), 300), ry = cy - rN - 28;
+  const maxCh = Math.max(10, Math.min(26, Math.floor((others.length > 1 ? 2 * Math.PI * Math.min(rx, ry) / others.length : W) / 7)));
+  const risk = d => (d.ports || []).some(p => (PORT_INFO[p] || [])[1] === "high") && !d.me ? "high" : (d.ports || []).some(p => (PORT_INFO[p] || [])[1] === "medium") && !d.me ? "medium" : "";
+  const node = (d, x, y, r) => { const name = String(devName(d)), ic = Math.round(r * 0.95);
+    return `<g class="node ${d.gateway ? "router" : ""} ${d.me ? "me" : ""} ${risk(d)}" transform="translate(${x.toFixed(1)},${y.toFixed(1)})" tabindex="0" role="button" data-dev="${esc(devKey(d))}" aria-label="${esc(name)}, ${esc(d.type_label)}, ${esc(d.ip)}${risk(d) ? ", has risky open ports" : ""}">
+      <circle class="bg" r="${r}"/><svg class="i" viewBox="0 0 24 24" x="${-ic / 2}" y="${-ic / 2}" width="${ic}" height="${ic}" style="width:${ic}px;height:${ic}px"><use href="#i-${TYPE_ICON[d.type] || "unknown"}"/></svg>
+      <text y="${r + 17}">${esc(name.length > maxCh ? name.slice(0, maxCh - 1) + "…" : name)}</text><title>${esc(name)} · ${esc(d.ip)}</title></g>`; };
+  const pos = others.map((d, i) => { const a = -Math.PI / 2 + i * 2 * Math.PI / Math.max(1, others.length); return [d, cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]; });
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
+    ${pos.map(([, x, y]) => `<line class="edge" x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}"/>`).join("")}
+    ${pos.map(([d, x, y]) => node(d, x, y, rN)).join("")}${gw ? node(gw, cx, cy, rG) : ""}</svg>`;
 }
 
 // ---------- first run ----------
@@ -609,12 +634,12 @@ const bind = {
   },
 };
 function bindCommon() {
-  $$("[data-dev]").forEach(el => {
-    const open = () => openDevice(el.dataset.dev);
-    el.addEventListener("click", open);
-    el.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
-  });
+  const m = $("#netMap"); if (m) mapRO.observe(m);
+  mountCharts();
 }
+// one delegated listener, so redrawn content (the map) keeps working
+$("#main").addEventListener("click", e => { const el = e.target.closest("[data-dev]"); if (el) openDevice(el.dataset.dev); });
+$("#main").addEventListener("keydown", e => { const el = e.target.closest("[data-dev]"); if (el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openDevice(el.dataset.dev); } });
 function confirmBox(title, text, okLabel, onOk) {
   const dlg = $("#dlg");
   dlg.innerHTML = `<div class="dlg-h"><h2 id="dlgTitle">${esc(title)}</h2></div><div class="dlg-b"><p>${esc(text)}</p><div style="display:flex;gap:var(--s2);justify-content:flex-end"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="button" id="okBtn" style="background:var(--bad)">${esc(okLabel)}</button></div></div>`;
@@ -643,7 +668,7 @@ async function liveTick() {
     if (S.live.length > 150) S.live.shift();
     Object.assign(S.last.wifi, { signal: live.signal, rssi: live.rssi, rx_mbps: live.rx_mbps, tx_mbps: live.tx_mbps });
     const sig = $("#sigChart"), gw = $("#gwChart");
-    if (sig && gw && !sig.querySelector("details[open]") && !gw.querySelector("details[open]")) { const c = liveCharts(); sig.innerHTML = c.sig; gw.innerHTML = c.gw; }
+    if (sig && gw && !sig.querySelector("details[open]") && !gw.querySelector("details[open]")) { const c = liveCharts(); sig.innerHTML = c.sig; gw.innerHTML = c.gw; mountCharts(sig); mountCharts(gw); }
     if (!(S.job && S.job.state === "running")) renderTop();
   } catch { /* server gone; the next tick retries */ }
 }
