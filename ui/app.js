@@ -48,7 +48,7 @@ const PAGES = [
   ["nearby", "Nearby wifi", "radar"], ["internet", "Internet", "globe"], ["pc", "This PC", "laptop"], ["history", "History", "history"],
 ];
 const route = () => (location.hash.match(/^#\/(\w+)/) || [])[1] || "overview";
-window.addEventListener("hashchange", () => { if (/t=/.test(location.hash)) { token = readToken(); location.reload(); return; } render(); $("#main").focus({ preventScroll: true }); window.scrollTo(0, 0); });
+window.addEventListener("hashchange", () => { if (/t=/.test(location.hash)) { token = readToken(); location.reload(); return; } S.scanView = false; render(); $("#main").focus({ preventScroll: true }); window.scrollTo(0, 0); });
 
 function renderNav() {
   const cur = route(), L = S.last, f = L ? L.findings : [];
@@ -66,9 +66,10 @@ function renderTop() {
   $("#top").innerHTML = `
     <div class="net">${w ? `<span class="dot live" aria-hidden="true"></span><span class="net-name">${sens(w.ssid)}</span><span class="badge ${/WPA3/.test(w.auth) ? "good" : /Open|WEP/i.test(w.auth) ? "high" : "plain"}">${icon(/Open/i.test(w.auth) ? "unlock" : "lock")}${esc(w.auth)}</span><span class="meta">${bars(w.signal)} ${esc(q[0])} · ${esc(w.band)} ch ${esc(w.channel)}</span>` : `<span class="net-name">wifi-scan</span>`}</div>
     <div class="spacer"></div>
-    ${j ? `<div class="scanning" role="status"><span class="spin" style="width:16px;height:16px;border:2px solid var(--primary);border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite"></span><span class="msg">${esc(j.msg)}</span><b class="num">${j.pct}%</b></div>` : L ? `<span class="meta">Scanned ${esc(ago(L.time))}</span>` : ""}
+    ${j && j.view ? `<button class="scanning" id="scanPill" type="button" ${S.scanView ? 'aria-current="true"' : ""} title="Show what the scan is doing"><span class="spin" aria-hidden="true"></span><span class="msg">${esc(j.msg)}</span><b class="num">${Math.round(j.pct)}%</b></button>` : L ? `<span class="meta">Scanned ${esc(ago(L.time))}</span>` : ""}
     <button class="btn primary" id="scanBtn" type="button" ${j ? 'aria-busy="true" disabled' : ""}>${j ? '<span class="spin"></span> Scanning' : `${icon("refresh")} ${L ? "Scan again" : "Start scan"}`}</button>`;
   $("#scanBtn").onclick = () => startScan();
+  const pill = $("#scanPill"); if (pill) pill.onclick = () => { S.scanView = true; render(); };
   $("#bar").style.width = j ? `${j.pct}%` : "0";
 }
 
@@ -76,6 +77,7 @@ function render() {
   renderNav(); renderTop();
   const page = route(), m = $("#main");
   document.title = `${(PAGES.find(p => p[0] === page) || PAGES[0])[1]} · wifi-scan`;
+  if (S.job && S.job.view && S.scanView) { m.innerHTML = scanView(); bindScanView(); updateScan([]); return; }
   if (!S.last && page !== "history") { m.innerHTML = firstRun(); bindFirstRun(); return; }
   const fn = { overview: pOverview, connection: pConnection, devices: pDevices, router: pRouter, nearby: pNearby, internet: pInternet, pc: pPC, history: pHistory }[page] || pOverview;
   m.innerHTML = fn();
@@ -88,20 +90,88 @@ async function startScan(internet = S.settings.internet) {
   if (S.job && S.job.state === "running") return;
   try {
     const { job } = await api("/api/scan", { internet: !!internet });
-    await follow(job, res => { S.last = res; toast(`Scan finished: ${res.score.value}/100 (${res.score.grade})`); refreshState(); });
+    await follow(job, res => { S.last = res; toast(`Scan finished: ${res.score.value}/100 (${res.score.grade})`); refreshState(); }, true);
   } catch (e) { toast(e.message, "bad"); }
 }
-async function follow(id, onDone) {
-  S.job = { id, state: "running", pct: 0, msg: "Starting" }; renderTop();
-  if (!S.last) render();
+async function follow(id, onDone, view = false) {
+  S.job = { id, state: "running", pct: 0, msg: "Starting", view, stages: [], counts: {}, events: [], event_total: 0, elapsed: 0 };
+  S.scanView = view; S.seenIps = new Set();
+  view ? render() : renderTop();
   while (true) {
-    await new Promise(r => setTimeout(r, 450));
-    let j; try { j = await api(`/api/job/${id}`); } catch (e) { S.job = null; toast(e.message, "bad"); render(); return; }
-    S.job = j; renderTop();
-    if (!S.last) { const h = $("#heroMsg"); if (h) h.textContent = j.msg; }
-    if (j.state === "done") { S.job = null; onDone(j.result); render(); return; }
-    if (j.state === "error") { S.job = null; toast(j.error, "bad"); render(); return; }
+    await new Promise(r => setTimeout(r, 400));
+    let j; try { j = await api(`/api/job/${id}?since=${S.job.event_total}`); } catch (e) { S.job = null; toast(e.message, "bad"); render(); return; }
+    const fresh = j.events;
+    S.job = { ...j, view, events: S.job.events.concat(fresh).slice(-300) };
+    renderTop();
+    if (view && S.scanView) updateScan(fresh);
+    if (j.state === "error") { S.job = null; S.scanView = false; toast(j.error, "bad"); render(); return; }
+    if (j.state === "done") {
+      if (view && S.scanView) { updateScan([]); await new Promise(r => setTimeout(r, 1100)); }  // let the user see it finish
+      S.job = null; S.scanView = false; onDone(j.result); render(); return;
+    }
   }
+}
+
+// ---------- live scan view ----------
+const FEED = { found: ["radar", "found"], good: ["good", "good"], warn: ["medium", "warn"], info: ["info", "info"] };
+function scanView() {
+  const inet = S.job.kind === "internet";
+  return `<section class="scanv" id="scanv" aria-labelledby="scTitle">
+    ${head(inet ? "Testing your internet" : "Scanning your network", `<span id="scMsg">${esc(S.job.msg)}</span>`,
+      `<button class="btn ghost" id="scBg" type="button" ${S.last ? "" : "disabled title=\"Available after your first scan\""}>${icon("overview")} Keep browsing</button>`)}
+    <div class="scan-grid">
+      <section class="card scan-radar" aria-label="Progress">
+        <div class="radar2" aria-hidden="true"><div class="sweep"></div>
+          <svg viewBox="-110 -110 220 220"><circle r="36"/><circle r="68"/><circle r="100"/><line x1="-100" x2="100"/><line y1="-100" y2="100"/><g id="rDots"></g></svg>
+          <div class="core">${icon(inet ? "globe" : "wifi")}</div></div>
+        <div class="scan-pct"><b class="num" id="scPct">0%</b><span id="scEl" class="num">0s</span></div>
+        <div class="scan-bar" role="progressbar" aria-label="Scan progress" aria-valuemin="0" aria-valuemax="100" id="scBarW"><i id="scBar"></i></div>
+        <dl class="scan-counts" id="scCounts"></dl>
+      </section>
+      <section class="card"><div class="card-h"><h2>Steps</h2></div><ol class="steps" id="scSteps"></ol></section>
+      <section class="card feed-card"><div class="card-h"><h2>What it's finding</h2><span class="sub" id="scN"></span></div>
+        <ol class="feed" id="scFeed" role="log" aria-label="Scan activity"></ol></section>
+    </div></section>`;
+}
+function bindScanView() {
+  const b = $("#scBg"); if (b) b.onclick = () => { S.scanView = false; render(); };
+}
+function updateScan(fresh) {
+  const j = S.job; if (!j || !$("#scanv")) return;
+  const pct = Math.round(j.pct), c = j.counts || {};
+  $("#scMsg").textContent = j.msg;
+  $("#scPct").textContent = `${pct}%`;
+  $("#scEl").textContent = `${Math.round(j.elapsed)}s`;
+  $("#scBar").style.width = `${pct}%`; $("#scBarW").setAttribute("aria-valuenow", pct);
+  $("#scSteps").innerHTML = j.stages.map(s => `<li class="step ${s.state}">
+    <span class="mark" aria-hidden="true">${s.state === "done" ? icon("good") : s.state === "active" ? '<span class="spin"></span>' : "<i></i>"}</span>
+    <div><b>${esc(s.label)}</b>${s.state !== "pending" && s.detail ? `<span>${esc(s.detail)}</span>` : ""}</div>
+    <span class="t num">${s.state === "done" ? `${(s.ended - s.started).toFixed(1)}s` : s.state === "active" ? "now" : ""}</span>
+    <span class="sr-only">${s.state === "done" ? "done" : s.state === "active" ? "in progress" : "waiting"}</span></li>`).join("");
+  const stat = (n, l) => n == null ? "" : `<div><dt>${l}</dt><dd class="num">${n}</dd></div>`;
+  $("#scCounts").innerHTML = stat(c.devices, "Devices") + stat(c.to_check != null ? `${c.checked || 0}/${c.to_check}` : null, "Checked")
+    + stat(c.ports, "Open ports") + stat(c.networks, "Nearby APs");
+  const all = j.events, feed = $("#scFeed");
+  if (!fresh.length && !feed.children.length) { fresh = all; S.seenIps = new Set(); }  // view (re)opened mid-scan: redraw everything
+  fresh.forEach(e => {
+    const [ic, cls] = FEED[e.kind] || FEED.info, li = document.createElement("li");
+    li.className = `ev ${cls}`;
+    li.innerHTML = `<span class="t num">${e.t.toFixed(1)}s</span>${icon(ic)}<span>${esc(e.text)}</span>`;
+    feed.prepend(li);
+    if (e.ip && !S.seenIps.has(e.ip)) addDot(e.ip, cls);
+  });
+  while (feed.children.length > 200) feed.lastChild.remove();
+  $("#scN").textContent = all.length ? `${all.length} events` : "";
+}
+function addDot(ip, cls) {
+  S.seenIps.add(ip);
+  const n = +ip.split(".").pop() || 0, a = (n * 137.508) % 360 * Math.PI / 180, r = 44 + (n * 7919 % 50);
+  const L = S.last, gw = L && L.net && L.net.gateway;
+  const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  g.setAttribute("class", `blip ${ip === gw ? "router" : cls}`);
+  g.setAttribute("transform", `translate(${(Math.cos(a) * r).toFixed(1)} ${(Math.sin(a) * r).toFixed(1)})`);
+  g.innerHTML = `<circle class="ring" r="5"/><circle r="4.5"/><title>${esc(ip)}</title>`;
+  $("#rDots").appendChild(g);
 }
 async function refreshState() {
   const s = await api("/api/state");
@@ -205,7 +275,7 @@ function pOverview() {
         <div class="card stat"><span class="label">${icon("lock")}Security</span><span class="value" style="font-size:20px">${esc(w.auth)}</span><span class="note">${esc(w.akm_cipher || w.cipher)}</span></div>
         <div class="card stat"><span class="label">${icon("signal")}Signal</span><span class="value">${fmt(w.signal)}<small>%</small></span><span class="note">${bars(w.signal)} ${esc(quality(w.rssi)[0])} · ${fmt(w.rssi)} dBm</span></div>
         <a class="card stat" href="#/devices" style="text-decoration:none;color:inherit"><span class="label">${icon("devices")}Devices</span><span class="value">${L.devices.length}</span><span class="note">${risky ? `<span class="badge medium">${icon("medium")}${risky} with risky ports</span>` : `${L.devices.filter(d => d.new).length} new`}</span></a>
-        <a class="card stat" href="#/internet" style="text-decoration:none;color:inherit"><span class="label">${icon("zap")}Internet</span>${sp && sp.down_mbps != null ? `<span class="value">${fmt(sp.down_mbps)}<small>Mbit/s</small></span><span class="note">↑ ${fmt(sp.up_mbps)} Mbit/s · ${fmt(lat && lat.avg)} ms</span>` : `<span class="value" style="font-size:16px;color:var(--primary)">Run tests →</span><span class="note">Speed, DNS, latency</span>`}</a>
+        <a class="card stat" href="#/internet" style="text-decoration:none;color:inherit"><span class="label">${icon("zap")}Internet</span>${sp && sp.down_mbps != null ? `<span class="value">${fmt(sp.down_mbps)}<small>Mbit/s</small></span><span class="note">↑ ${fmt(sp.up_mbps)} Mbit/s · ${fmt(lat && lat.avg)} ms</span>` : L.internet ? `<span class="value" style="font-size:16px">${fmt(lat && lat.avg)}<small>ms</small></span><span class="note">Speed test failed${/429/.test(sp && sp.down_error) ? " (server busy)" : ""}. Run it again later.</span>` : `<span class="value" style="font-size:16px;color:var(--primary)">Run tests →</span><span class="note">Speed, DNS, latency</span>`}</a>
       </div>
       <section class="card"><div class="card-h"><h2>Network map</h2><span class="sub">${L.devices.length} devices on ${esc(L.range)}</span><div class="right"><a class="btn sm ghost" href="#/devices">All devices ${icon("chev")}</a></div></div>${netMap(L)}</section>
     </div>
@@ -530,7 +600,7 @@ const bind = {
   internet() {
     const b = $("#inetBtn"); if (b) b.onclick = async () => {
       saveSetting("internet", true);
-      try { const { job } = await api("/api/internet", {}); await follow(job, r => { S.last = r; toast("Internet tests finished"); }); } catch (e) { toast(e.message, "bad"); }
+      try { const { job } = await api("/api/internet", {}); await follow(job, r => { S.last = r; toast("Internet tests finished"); }, true); } catch (e) { toast(e.message, "bad"); }
     };
   },
   pc() { $$("[data-psort]").forEach(b => b.onclick = () => { const k = b.dataset.psort, s = S.sort.pc || {}; S.sort.pc = { k, d: s.k === k ? -s.d : 1 }; render(); }); },
@@ -616,6 +686,10 @@ document.addEventListener("keydown", e => {
 $("#themeBtn").onclick = () => { saveSetting("theme", (S.settings.theme || "dark") === "dark" ? "light" : "dark"); applyTheme(); };
 $("#hideToggle").onchange = e => { saveSetting("hide", e.target.checked); applyTheme(); };
 $("#palBtn").onclick = openPalette;
+$("#quitBtn").onclick = async () => {
+  try { await api("/api/quit", {}); } catch { /* already gone */ }
+  document.body.innerHTML = `<div class="hero"><h1>wifi-scan has closed</h1><p>You can close this tab.</p></div>`;
+};
 $("#dlg").addEventListener("click", e => { if (e.target === $("#dlg")) $("#dlg").close(); });
 
 // ---------- start ----------

@@ -8,7 +8,8 @@ NOWIN = 0x08000000 if WINDOWS else 0  # CREATE_NO_WINDOW: no console flashes fro
 
 def run(cmd, timeout=60):
     try:
-        p = subprocess.run(cmd, capture_output=True, timeout=timeout, creationflags=NOWIN)
+        # stdin=DEVNULL: windowless (packaged) apps have no stdin handle and subprocess fails without it
+        p = subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=timeout, creationflags=NOWIN)
     except (OSError, subprocess.TimeoutExpired):
         return ""
     raw = p.stdout
@@ -23,7 +24,7 @@ def ps_json(script, env=None, timeout=60):
     cmd = ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
            "[Console]::OutputEncoding=[Text.Encoding]::UTF8;" + script]
     try:
-        p = subprocess.run(cmd, capture_output=True, timeout=timeout, creationflags=NOWIN,
+        p = subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=timeout, creationflags=NOWIN,
                            env={**os.environ, **(env or {})})
         return json.loads(p.stdout.decode("utf-8-sig") or "null")
     except (OSError, subprocess.TimeoutExpired, ValueError):

@@ -114,23 +114,40 @@ def https_interception():
     return out
 
 
-def run_all(gateway, system_servers, progress=lambda m: None):
+def run_all(gateway, system_servers, progress=lambda m: None, event=lambda text, kind="info", **k: None):
     res = {}
-    progress("Finding your public address")
+    progress("Finding your public address and provider")
     res["identity"] = identity()
     res["ipv6"] = ipv6_internet()
+    idn = res["identity"]
+    event(f"Reached the internet via {idn.get('isp') or 'your provider'}" if not idn.get("error") else "Couldn't look up your public address", "good" if not idn.get("error") else "warn")
+    event(f"IPv6 internet {'works' if res['ipv6'] else 'is not available'}")
     progress("Measuring latency and packet loss")
     res["latency"] = {"gateway": probe.ping_stats(gateway, 10) if gateway else None,
                       "internet": probe.tcp_rtt("1.1.1.1", 443, 10)}
-    progress("Testing DNS")
+    li = res["latency"]["internet"]
+    event(f"Internet latency {li.get('avg', '–')} ms, jitter {li.get('jitter', '–')} ms, {li['loss']}% loss", "good" if li["loss"] == 0 else "warn")
+    progress("Timing DNS servers and checking for DNS hijacking")
     res["dns"] = dns_tests(system_servers)
+    d = res["dns"]
+    fastest = min((r for r in d["resolvers"] if r["ms"] is not None), key=lambda r: r["ms"], default=None)
+    if fastest:
+        event(f"Fastest DNS: {fastest['name']} ({fastest['ms']} ms)", "found")
+    event("DNS hijacks missing sites" if d.get("nxdomain_hijack") else "DNS answers honestly for missing sites", "warn" if d.get("nxdomain_hijack") else "good")
     progress("Checking for captive portals and HTTPS interception")
     res["captive"] = captive_portal()
     res["https"] = https_interception()
-    progress("Measuring speed (about 15 seconds)")
+    clean = all(h.get("trusted") is not False for h in res["https"])
+    event("HTTPS is not intercepted" if clean else "HTTPS certificates could not be verified", "good" if clean else "warn")
+    progress("Measuring download and upload speed (about 15 seconds)")
     res["speed"] = speed()
+    sp = res["speed"]
+    fmt = lambda k: f"{sp[k + '_mbps']} Mbit/s {k}" if sp.get(k + "_mbps") is not None else f"{k}load test failed" + (" (speed server is busy, try later)" if "429" in str(sp.get(k + "_error")) else "")
+    event(f"Speed: {fmt('down')}, {fmt('up')}", "found" if sp.get("down_mbps") is not None else "warn")
     progress("Finding the largest packet size (MTU)")
     res["mtu"] = probe.mtu_probe("1.1.1.1")
+    event(f"Largest packet: {res['mtu']} bytes" if res["mtu"] else "Couldn't measure packet size")
     progress("Tracing the route to the internet")
     res["route"] = probe.traceroute("1.1.1.1", 15)
+    event(f"Route to the internet: {len(res['route'])} hops", "found")
     return res

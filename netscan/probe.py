@@ -2,7 +2,7 @@
 import ipaddress, os, re, socket, ssl, statistics, struct, tempfile, time, urllib.request
 import xml.etree.ElementTree as ET
 from urllib.parse import urljoin
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from .system import run
 
 # port: (service, risk, why). risk: high | medium | low | info
@@ -322,11 +322,19 @@ def wake_on_lan(mac, broadcast="255.255.255.255"):
             s.sendto(pkt, (addr, 9))
 
 
-def sweep(network, exclude=(), workers=96):
+def sweep(network, exclude=(), workers=96, on_found=None):
     """Ping every address. Devices that ignore ping still land in the ARP table afterwards."""
     hosts = [str(h) for h in network.hosts() if str(h) not in exclude]
+    alive = {}
     with ThreadPoolExecutor(workers) as ex:
-        return {ip: rtt for ip, rtt in zip(hosts, ex.map(ping, hosts)) if rtt is not None}
+        futs = {ex.submit(ping, ip): ip for ip in hosts}
+        for f in as_completed(futs):
+            rtt = f.result()
+            if rtt is not None:
+                alive[futs[f]] = rtt
+                if on_found:
+                    on_found(futs[f], rtt)
+    return alive
 
 
 def mtu_probe(host="1.1.1.1"):

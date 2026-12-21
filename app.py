@@ -5,12 +5,13 @@
 Only scan networks you own or have permission to test."""
 import ipaddress, json, mimetypes, os, re, secrets, sys, threading, time, uuid, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from netscan import analysis, internet, probe, scanner, store, system
 
 VERSION = "2.0.0"
-UI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
+BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))  # _MEIPASS: unpacked bundle when run as .exe
+UI = os.path.join(BASE, "ui")
 LAST = os.path.join(store.DIR, "last.json")
 TOKEN = secrets.token_urlsafe(24)
 JOBS, JOB_LOCK = {}, threading.Lock()
@@ -33,20 +34,20 @@ def save_last(res):
     os.replace(tmp, LAST)
 
 
-def start_job(kind, fn):
+def start_job(kind, fn, rep=None):
+    """fn(rep) runs in a thread; the UI polls /api/job/<id> for rep's live state and finally the result."""
     with JOB_LOCK:
         busy = next((j for j in JOBS.values() if j["kind"] == kind and j["state"] == "running"), None)
         if busy:
             return busy["id"]
         jid = uuid.uuid4().hex[:12]
-        job = JOBS[jid] = {"id": jid, "kind": kind, "state": "running", "pct": 0, "msg": "Starting", "result": None, "error": None}
-
-    def progress(pct, msg):
-        job["pct"], job["msg"] = pct, msg
+        rep = rep or scanner.Reporter(stages=[])
+        JOBS[jid] = {"id": jid, "kind": kind, "state": "running", "result": None, "error": None, "rep": rep}
+    job = JOBS[jid]
 
     def work():
         try:
-            job["result"] = fn(progress)
+            job["result"] = fn(rep)
             job["state"] = "done"
         except scanner.NotConnected as e:
             job["state"], job["error"] = "error", str(e)
@@ -56,25 +57,36 @@ def start_job(kind, fn):
     return jid
 
 
+def job_view(job, since):
+    st = job["rep"].state()
+    return {"id": job["id"], "kind": job["kind"], "state": job["state"], "error": job["error"],
+            "result": job["result"] if job["state"] == "done" else None, **st,
+            "events": st["events"][since:], "event_total": len(st["events"])}
+
+
 def run_scan(include_internet):
-    def fn(progress):
-        res = scanner.full(include_internet, progress)
+    def fn(rep):
+        res = scanner.full(include_internet, rep)
         save_last(res)
         return res
     return fn
 
 
-def run_internet(progress):
+def run_internet(rep):
     last = load_last()
     if not last:
         raise scanner.NotConnected("Run a scan first.")
-    inet = internet.run_all(last["net"]["gateway"], last["net"]["dns4"], lambda m: progress(50, m))
+    rep.stage("internet", 5, "Contacting Cloudflare, ipinfo.io and public DNS")
+    inet = internet.run_all(last["net"]["gateway"], last["net"]["dns4"], lambda m: rep.progress(min(95, rep.pct + 12), m), rep.event)
+    rep.stage("score", 97, "Updating the score")
     last["internet"] = inet
     keep = [f for f in last["findings"] if f["area"] != "internet"]
     order = {"high": 0, "medium": 1, "low": 2, "info": 3, "good": 4}
     last["findings"] = sorted(keep + analysis.internet_findings(inet), key=lambda f: order[f["severity"]])
     last["score"] = analysis.score(last["findings"])
     save_last(last)
+    rep.event(f"Score now {last['score']['value']}/100 ({last['score']['grade']})", "good")
+    rep.finish()
     return last
 
 
@@ -128,7 +140,8 @@ class Handler(BaseHTTPRequestHandler):
                                     "services": internet.SERVICES, "oui": bool(store.oui()), "windows": system.WINDOWS})
         if path.startswith("/api/job/"):
             job = JOBS.get(path.rsplit("/", 1)[-1])
-            return self._send(200, job) if job else self._send(404, {"error": "no such job"})
+            since = int((parse_qs(urlparse(self.path).query).get("since") or ["0"])[0] or 0)
+            return self._send(200, job_view(job, max(0, since))) if job else self._send(404, {"error": "no such job"})
         if path == "/api/live":
             live = system.live()
             last = load_last()
@@ -147,9 +160,9 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._send(400, {"error": "bad request"})
         if path == "/api/scan":
-            return self._send(200, {"job": start_job("scan", run_scan(bool(body.get("internet"))))})
+            return self._send(200, {"job": start_job("scan", run_scan(bool(body.get("internet"))), scanner.Reporter(bool(body.get("internet"))))})
         if path == "/api/internet":
-            return self._send(200, {"job": start_job("internet", run_internet)})
+            return self._send(200, {"job": start_job("internet", run_internet, scanner.Reporter(stages=["internet", "score"]))})
         if path == "/api/oui":
             return self._send(200, {"job": start_job("oui", lambda p: {"count": store.download_oui()})})
         if path == "/api/nearby":
@@ -193,6 +206,10 @@ class Handler(BaseHTTPRequestHandler):
             bcast = str(ipaddress.ip_network(rng).broadcast_address) if rng else "255.255.255.255"
             probe.wake_on_lan(mac, bcast)
             return self._send(200, {"ok": True})
+        if path == "/api/quit":
+            self._send(200, {"ok": True})
+            threading.Timer(0.3, lambda: os._exit(0)).start()
+            return
         if path == "/api/clear-history":
             store.update(lambda d: d.__setitem__("history", []))
             return self._send(200, {"ok": True})
@@ -237,8 +254,8 @@ def main():
         import webview  # optional: pip install pywebview for a native window
         webview.create_window("wifi-scan", url, width=1320, height=860, min_size=(900, 600), background_color="#020617")
         webview.start()
-    except ImportError:
-        print(f"wifi-scan is running. If your browser didn't open, go to:\n  {url}\nClose this window to quit.")
+    except Exception:  # no pywebview, or no WebView2 runtime on this PC: fall back to the browser
+        print(f"wifi-scan is running. If your browser didn't open, go to:\n  {url}\nClose this window (or press Quit in the app) to quit.")
         webbrowser.open(url)
         try:
             while True:

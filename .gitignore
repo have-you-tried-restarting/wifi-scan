@@ -20,3 +20,8 @@ __pycache__/
 .idea/
 Thumbs.db
 desktop.ini
+
+# build output (publish the .exe as a release, never commit it)
+build/
+dist/
+*.spec

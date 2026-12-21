@@ -9,6 +9,66 @@ class NotConnected(Exception):
     pass
 
 
+STAGES = [("wifi", "Reading the wifi connection"), ("pc", "Checking this PC's settings"), ("sweep", "Finding devices"),
+          ("ports", "Checking ports and names"), ("upnp", "Asking smart devices who they are"), ("router", "Inspecting the router"),
+          ("nearby", "Listening for nearby networks"), ("internet", "Testing the internet connection"), ("score", "Scoring")]
+
+
+class Reporter:
+    """Live scan state the UI polls: stage states with timings, counters and a feed of what was found."""
+
+    def __init__(self, include_internet=True, on_change=None, stages=None):
+        """stages: ids to show (default: all, minus internet unless included)."""
+        keep = (lambda i: i in stages) if stages is not None else (lambda i: include_internet or i != "internet")
+        self.stages = [{"id": i, "label": l, "state": "pending", "detail": "", "started": None, "ended": None}
+                       for i, l in STAGES if keep(i)]
+        self.events, self.counts, self.pct, self.msg = [], {}, 0, "Starting"
+        self.on_change = on_change or (lambda r: None)
+        self._t0 = time.time()
+
+    def _now(self):
+        return round(time.time() - self._t0, 1)
+
+    def stage(self, sid, pct, msg):
+        for s in self.stages:
+            if s["state"] == "active" and s["id"] != sid:
+                s["state"], s["ended"] = "done", self._now()
+            if s["id"] == sid and s["state"] != "active":
+                s["state"], s["started"] = "active", self._now()
+        self.detail(sid, msg)
+        self.pct, self.msg = pct, msg
+        self.on_change(self)
+
+    def detail(self, sid, msg):
+        for s in self.stages:
+            if s["id"] == sid:
+                s["detail"] = msg
+
+    def event(self, text, kind="info", **extra):
+        """kind: info | found | warn | good. extra: ip (puts a dot on the radar)."""
+        self.events.append({"t": self._now(), "kind": kind, "text": text, **extra})
+        del self.events[:-400]
+
+    def add(self, key, n=1):
+        self.counts[key] = self.counts.get(key, 0) + n
+
+    def progress(self, pct, msg):  # for helpers that only report a message
+        self.pct, self.msg = pct, msg
+        active = next((s for s in self.stages if s["state"] == "active"), None)
+        if active:
+            active["detail"] = msg
+        self.on_change(self)
+
+    def finish(self):
+        for s in self.stages:
+            if s["state"] == "active":
+                s["state"], s["ended"] = "done", self._now()
+        self.pct, self.msg = 100, "Done"
+
+    def state(self):
+        return {"stages": self.stages, "events": self.events, "counts": self.counts, "pct": self.pct, "msg": self.msg, "elapsed": self._now()}
+
+
 def addressing(snap):
     addrs, routes = snap.get("addrs") or [], snap.get("routes") or []
     v4 = next((a for a in addrs if a["family"] == "IPv4"), {})
@@ -45,17 +105,20 @@ def describe_device(ip, dns_server):
             "banners": {str(k): v for k, v in banners.items() if v}}
 
 
-def full(include_internet=False, progress=lambda pct, msg: None):
+def full(include_internet=False, rep=None):
+    rep = rep or Reporter(include_internet)
     t0 = time.time()
-    progress(2, "Reading wifi connection")
+    rep.stage("wifi", 2, "Asking Windows about the wifi link")
     w = system.connected_wifi()
     if not w:
         raise NotConnected("This PC isn't connected to a wifi network.")
+    rep.event(f"Connected with {w.get('auth')} on {w.get('band')}, channel {w.get('channel')}, signal {w.get('signal')}%", "good" if "WPA3" in (w.get("auth") or "") else "info")
+    rep.event(f"Link speed {w.get('rx_mbps'):g} Mbit/s down, {w.get('tx_mbps'):g} up ({w.get('radio')})" if w.get("rx_mbps") else "Link speed unknown")
     system.wlan_scan()  # fresh nearby list ready by the time we read it
     with ThreadPoolExecutor(4) as ex:
         f_drv, f_prof = ex.submit(system.driver), ex.submit(system.wifi_profiles)
         f_pw = ex.submit(system.password_strength, w["profile"], w["ssid"]) if w.get("profile") else None
-        progress(6, "Reading addresses, DNS and this PC's security settings")
+        rep.stage("pc", 6, "Reading addresses, DNS, firewall, sharing and antivirus")
         snap = system.snapshot(w["name"])
         drv, profiles = f_drv.result(), f_prof.result()
         pw = f_pw.result() if f_pw else {"known": False}
@@ -64,30 +127,66 @@ def full(include_internet=False, progress=lambda pct, msg: None):
     me, gw = net["ip"], net["gateway"]
     if not me:
         raise NotConnected("Connected to wifi but no IPv4 address yet. Try again in a few seconds.")
+    rep.event(f"This PC is {me}/{net['prefix']}, router is {gw}")
+    fw = next((f for f in snap.get("firewall") or [] if f["name"] == net["category"]), None)
+    if fw:
+        rep.event(f"Windows Firewall is {'on' if fw['enabled'] else 'OFF'} for {net['category']} networks", "good" if fw["enabled"] else "warn")
+    rep.event(f"{len(profiles)} saved wifi networks, {len(snap.get('listen') or [])} programs listening for connections")
+    if pw.get("known"):
+        rep.event(f"Wifi password strength: {pw['label']}", "good" if pw["level"] >= 3 else "warn")
 
-    progress(18, "Finding devices on the network")
     rng, rng_note = scan_range(me, net["prefix"] or 24)
-    alive = probe.sweep(rng, exclude={me})
+    rep.stage("sweep", 18, f"Pinging all {rng.num_addresses - 2} addresses on {rng}")
+    rep.counts.update(devices=1, addresses=rng.num_addresses - 2)
+
+    def found(ip, rtt):
+        rep.add("devices")
+        rep.event(f"{ip} answered in {rtt:g} ms" + (" (router)" if ip == gw else ""), "found", ip=ip)
+        rep.on_change(rep)
+    alive = probe.sweep(rng, exclude={me}, on_found=found)
     neighbors = system.ps_json("Get-NetNeighbor -InterfaceAlias $env:WS_IF -AddressFamily IPv4 | ? {$_.State -ne 'Unreachable' -and $_.LinkLayerAddress -and $_.LinkLayerAddress -ne '00-00-00-00-00-00'} | % {@{ip=$_.IPAddress;mac=$_.LinkLayerAddress}} | ConvertTo-Json -Compress", {"WS_IF": w["name"]}) or []
     neighbors = [neighbors] if isinstance(neighbors, dict) else neighbors
     macs = {n["ip"]: A.norm_mac(n["mac"]) for n in neighbors}
     ips = sorted({ip for ip in list(alive) + list(macs) if ipaddress.ip_address(ip) in rng and ip not in (str(rng.network_address), str(rng.broadcast_address))} | {me},
                  key=ipaddress.ip_address)
+    for ip in ips:
+        if ip not in alive and ip != me:
+            rep.add("devices")
+            rep.event(f"{ip} ignores ping but is on the network (seen in the address table)", "found", ip=ip)
 
-    progress(35, f"Checking {len(ips)} devices for open ports and names")
+    rep.stage("ports", 35, f"Checking {len(probe.PORTS)} ports and the names of {len(ips)} devices")
+    rep.counts.update(checked=0, ports=0, to_check=len(ips))
     dns_server = gw if gw else (net["dns4"] or [None])[0]
+
+    def describe(ip):
+        d = describe_device(ip, dns_server)
+        rep.add("checked")
+        rep.add("ports", len(d["ports"]))
+        name = d["mdns_name"] or d["dns_name"] or (d["netbios"] or {}).get("name")
+        risky = [p for p in d["ports"] if probe.PORTS.get(p, ("", "info"))[1] in ("high", "medium")]
+        names = ", ".join(probe.PORTS.get(p, (str(p),))[0] for p in d["ports"][:5])
+        who = f"{ip}" + (f" ({name})" if name else "")
+        rep.event(f"{who}: {len(d['ports'])} open port{'s' if len(d['ports']) != 1 else ''}" + (f": {names}" if names else ""),
+                  "warn" if risky and ip != me else "found" if d["ports"] else "info", ip=ip)
+        rep.progress(35 + 27 * rep.counts["checked"] / max(1, len(ips)), f"Checked {rep.counts['checked']} of {len(ips)} devices")
+        return d
     with ThreadPoolExecutor(10) as ex:
         f_ssdp = ex.submit(probe.ssdp_discover, me)
-        details = dict(zip(ips, ex.map(lambda ip: describe_device(ip, dns_server), ips)))
+        details = dict(zip(ips, ex.map(describe, ips)))
         ssdp = f_ssdp.result()
 
-    progress(62, "Asking UPnP devices who they are")
+    rep.stage("upnp", 62, f"{len(ssdp)} device{'s' if len(ssdp) != 1 else ''} announced {'themselves' if len(ssdp) != 1 else 'itself'} over UPnP")
     upnp = {}
     for d in ssdp:
         for loc in d["locations"][:3]:
             info = probe.upnp_describe(d["ip"], loc)
             if info and (d["ip"] not in upnp or any("WAN" in s["type"] for s in info["services"])):
                 upnp[d["ip"]] = {**info, "server": d["server"]}
+        if d["ip"] in upnp:
+            u = upnp[d["ip"]]
+            rep.event(f"{d['ip']} is {u.get('name') or 'a UPnP device'}" + (f" ({' '.join(x for x in (u.get('maker'), u.get('model')) if x)})" if u.get("maker") or u.get("model") else ""), "found", ip=d["ip"])
+    if not ssdp:
+        rep.event("No devices answered UPnP discovery")
 
     data = store.load()
     known = store.network(data, w["ssid"])
@@ -111,8 +210,10 @@ def full(include_internet=False, progress=lambda pct, msg: None):
         if dev["me"]:
             dev["type"], dev["type_label"] = "pc", "This PC"
         devices.append(dev)
+        if dev["new"]:
+            rep.event(f"New device since last scan: {ip} ({dev['type_label']})", "warn", ip=ip)
 
-    progress(70, "Checking the router")
+    rep.stage("router", 70, f"Looking at the router's admin page and port forwarding ({gw})")
     router = {"ip": gw, "ports": details.get(gw, {}).get("ports", []), "web": {}}
     gw_dev = next((d for d in devices if d["gateway"]), {})
     router["mac"], router["vendor"] = gw_dev.get("mac"), gw_dev.get("vendor")
@@ -137,17 +238,37 @@ def full(include_internet=False, progress=lambda pct, msg: None):
         elif a.is_private:
             router["double_nat"] = f"The router's internet address {wan} is private, so there's another router in front of it."
     router["wan_ip"] = wan
+    for p, wv in router["web"].items():
+        rep.event(f"Admin page on port {p} uses {'HTTPS' if wv['tls'] else 'plain HTTP (not encrypted)'}" + (" with a login form" if wv.get("login_form") else ""), "good" if wv["tls"] else "warn")
+    rep.event(f"UPnP port forwarding is {'ON, ' + str(len(router['upnp'].get('mappings') or [])) + ' ports forwarded' if router['upnp'].get('igd') else 'off or hidden'}",
+              "warn" if router["upnp"].get("igd") else "good")
+    rep.event(f"NAT-PMP is {'on' if (router['natpmp'] or {}).get('enabled') else 'off'}", "info" if (router["natpmp"] or {}).get("enabled") else "good")
+    if router.get("double_nat"):
+        rep.event(router["double_nat"], "info")
 
-    progress(78, "Looking at nearby wifi networks")
+    rep.stage("nearby", 78, "Reading what the wifi card heard")
     nets, near_err = system.nearby_networks()
     my_ap = {**w, "bssid": (w.get("bssid") or "").lower()}
     nearby = {"networks": nets, "error": near_err, "advice": A.channel_advice(nets, my_ap)}
+    rep.counts["networks"] = len(nets)
+    if near_err:
+        rep.event(near_err, "warn")
+    else:
+        bands = sorted({n.get("band") for n in nets if n.get("band")})
+        rep.event(f"Heard {len(nets)} access points ({len({n['ssid'] for n in nets})} names) on {', '.join(bands) or 'no bands'}", "found")
+        opens = [n for n in nets if (n.get("auth") or "").lower().startswith("open")]
+        if opens:
+            rep.event(f"{len(opens)} open network(s) nearby", "warn")
+        best = (nearby["advice"].get(w.get("band")) or {}).get("best")
+        if best:
+            rep.event(f"Least crowded {w.get('band')} channel: {best} (you're on {w.get('channel')})", "good" if best == w.get("channel") else "info")
 
     inet = None
     if include_internet:
-        inet = internet.run_all(gw, net["dns4"], lambda m: progress(84, m))
+        rep.stage("internet", 84, "Contacting Cloudflare, ipinfo.io and public DNS")
+        inet = internet.run_all(gw, net["dns4"], lambda m: rep.progress(min(95, rep.pct + 1.5), m), rep.event)
 
-    progress(96, "Scoring")
+    rep.stage("score", 96, "Turning what we found into a score")
     findings = (A.wifi_findings(w, drv, pw, profiles) + A.nearby_findings(nets, my_ap)
                 + A.network_findings(net, neighbors, known.get("gateway_mac"), router["mac"])
                 + A.router_findings(router) + A.device_findings(devices, gw, me)
@@ -175,7 +296,10 @@ def full(include_internet=False, progress=lambda pct, msg: None):
     store.update(remember)
 
     w.pop("_category", None)
-    progress(100, "Done")
+    issues = sc["counts"]["high"] + sc["counts"]["medium"]
+    rep.event(f"Score {sc['value']}/100 ({sc['grade']}): {issues} issue{'s' if issues != 1 else ''} worth fixing", "good" if sc["value"] >= 75 else "warn")
+    rep.finish()
+    rep.on_change(rep)
     return {"time": now, "took": round(time.time() - t0, 1), "wifi": w, "driver": drv, "password": pw if pw.get("known") else None,
             "profiles": profiles, "net": net, "range": str(rng), "devices": devices, "router": router, "nearby": nearby,
             "pc": {k: snap.get(k) for k in ("firewall", "listen", "shares", "smb1", "rdp", "defender", "antivirus", "proxy", "vpn", "hosts",

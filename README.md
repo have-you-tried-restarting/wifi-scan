@@ -6,6 +6,10 @@ It runs on your own PC. Nothing is uploaded unless you choose to run the interne
 
 ## Start it
 
+**Easiest:** download `wifi-scan.exe` from the Releases page and double-click it. Nothing to install. Windows may show "Windows protected your PC" because the app isn't code-signed: click **More info** > **Run anyway**. The window needs Microsoft Edge WebView2, which Windows 10/11 already include; without it the app opens in your browser instead.
+
+**From source:**
+
 1. Install Python 3.9 or newer from [python.org](https://www.python.org/downloads/) or the Microsoft Store (tick "Add to PATH").
 2. Download this repo (green **Code** button > **Download ZIP**) and unzip it.
 3. Double-click **Start wifi-scan.bat**.
@@ -87,6 +91,13 @@ Scanning a network you don't own or have permission to test may be illegal where
 
 ```
 python -m unittest
+```
+
+Build the .exe (also checks the result for anything that could identify whoever built it):
+
+```
+pip install pyinstaller pywebview
+python tools/build.py
 ```
 
 Structure: `netscan/` is the scanner engine (`system.py` reads Windows, `probe.py` does network checks, `dns.py` is a tiny DNS/mDNS/NetBIOS client, `internet.py` runs the opt-in tests, `analysis.py` turns facts into findings, `scanner.py` runs a full scan). `app.py` is the local server and `ui/` is the interface (plain HTML/CSS/JS, no build step).
