@@ -1,107 +1,218 @@
-# wifi-scan
+<p align="center"><img src="docs/icon.png" width="88" alt="wifi-scan icon"></p>
 
-A desktop app that tells you everything about the wifi you're connected to: how secure it is, every device on it, what your router exposes, what's nearby, how this PC is set up, and how good your internet is. Each problem comes with a plain-language fix.
+<h1 align="center">wifi-scan</h1>
 
-It runs on your own PC. Nothing is uploaded unless you choose to run the internet tests.
+<p align="center"><b>Find out what your wifi isn't telling you.</b><br>
+How secure it is, every device on it, what your router leaves open, and how to fix what's wrong.</p>
 
-## Start it
+<p align="center">
+  <a href="https://github.com/have-you-tried-restarting/wifi-scan/releases/latest"><img src="https://img.shields.io/github/v/release/have-you-tried-restarting/wifi-scan?style=for-the-badge&color=3B82F6&label=download%20for%20windows" alt="Download for Windows"></a>
+</p>
 
-**Easiest:** download `wifi-scan.exe` from the Releases page and double-click it. Nothing to install. Windows may show "Windows protected your PC" because the app isn't code-signed: click **More info** > **Run anyway**. The window needs Microsoft Edge WebView2, which Windows 10/11 already include; without it the app opens in your browser instead.
+<p align="center">
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=flat-square&logo=windows&logoColor=white" alt="Windows 10 or 11">
+  <img src="https://img.shields.io/badge/admin%20rights-not%20needed-22C55E?style=flat-square" alt="No admin rights needed">
+  <img src="https://img.shields.io/badge/uploads-none-22C55E?style=flat-square" alt="Your scan results are never uploaded">
+  <img src="https://img.shields.io/badge/Python-3.9%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.9 or newer, only needed to run from source">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-555?style=flat-square" alt="MIT licence"></a>
+</p>
 
-**From source:**
+<p align="center"><img src="docs/showcase.gif" alt="A tour of wifi-scan with a made-up network: a live scan with a radar that lights up as devices answer and a feed of what it finds; the Overview with a score of 62 out of 100 and a map of ten devices; then the Devices, Router, Nearby wifi and Internet pages" width="900"></p>
 
-1. Install Python 3.9 or newer from [python.org](https://www.python.org/downloads/) or the Microsoft Store (tick "Add to PATH").
-2. Download this repo (green **Code** button > **Download ZIP**) and unzip it.
-3. Double-click **Start wifi-scan.bat**.
+<p align="center"><sub>Every picture here shows a made-up network.</sub></p>
 
-The app opens in your browser. For its own window instead, run `pip install pywebview` once. That's optional; everything else uses Python's standard library, so there's nothing else to install.
+<p align="center">
+  <b>Score your wifi</b> &nbsp;·&nbsp; <b>See every device</b> &nbsp;·&nbsp; <b>Check your router</b> &nbsp;·&nbsp; <b>Find a clearer channel</b> &nbsp;·&nbsp; <b>Get plain-English fixes</b>
+</p>
 
-Terminal version: `python app.py --cli` (add `--internet` for the internet tests).
+---
 
-## What it checks
+## Quick start
 
-**Your wifi connection**
-- Security type (Open, WEP, WPA, WPA2, WPA3, Enterprise), key exchange (PSK, SAE, OWE) and cipher (TKIP, AES, GCMP)
+1. Go to the **[latest release](../../releases/latest)**.
+2. Download **`wifi-scan.exe`**. There's nothing to install.
+3. Double-click it and press **Start scan**.
+
+> [!NOTE]
+> **"Windows protected your PC"?** The app isn't code-signed (certificates cost money), so SmartScreen is cautious. Click **More info**, then **Run anyway**. Rather check first? All the code is right here, and you can [run it from source](#run-it-from-source).
+
+> [!IMPORTANT]
+> Only scan networks you own or have permission to test. Scanning someone else's may be illegal where you live.
+
+## What's inside
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screens/overview.png" alt="Overview page with a security score of 62 out of 100, a count of problems by severity and a map of the devices on the network"></td>
+<td>
+
+### Overview
+One score from 0 to 100, a map of your network, and every problem sorted by how much it matters. Each one says what it means and how to fix it.
+
+</td>
+</tr>
+<tr>
+<td>
+
+### Live scan
+Watch it work. Devices pop up on the radar as they answer, next to a running list of what it's finding. You can keep browsing the app while it scans.
+
+</td>
+<td width="50%"><img src="docs/screens/scan.png" alt="A scan at 57 percent, with a radar showing ten devices and a feed of the open ports found on each"></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screens/devices.png" alt="Devices page listing each device with its type, maker, hardware address and open ports, with a camera's Telnet port flagged in red"></td>
+<td>
+
+### Devices
+Everything that answers, even devices that ignore pings, with a best guess at what each one is. Checks 47 ports on each and flags the risky ones. **Spots devices that are new since your last scan**, lets you give them names, and can wake them up.
+
+</td>
+</tr>
+<tr>
+<td>
+
+### Router
+What your router shows to anyone on the wifi. Is its login page encrypted? **Which ports have apps opened to the internet?** Are you behind two routers? Plus a checklist for the settings only you can check.
+
+</td>
+<td width="50%"><img src="docs/screens/router.png" alt="Router page showing an unencrypted admin page, automatic port opening switched on, open ports and a checklist"></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screens/nearby.png" alt="Nearby wifi page with bars for how crowded each channel is, the best channel marked, and a list of networks in range"></td>
+<td>
+
+### Nearby wifi
+Every network in range and the least crowded channel for yours. Warns you if a network is **copying your name with weaker security**, a common trick for stealing passwords.
+
+</td>
+</tr>
+<tr>
+<td>
+
+### Internet
+Speed, latency, packet loss and the fastest DNS server for you. Also checks whether something is tampering with your DNS or intercepting HTTPS. These tests only run if you turn them on.
+
+</td>
+<td width="50%"><img src="docs/screens/internet.png" alt="Internet page with download and upload speed, connection details, safety checks, latency and DNS speeds"></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screens/pc.png" alt="This PC page with firewall, antivirus, network type and VPN status, and the programs listening for connections"></td>
+<td>
+
+### This PC
+How exposed your own computer is: firewall, antivirus, shared folders, Remote Desktop, old SMBv1 file sharing, and every program listening for connections.
+
+</td>
+</tr>
+</table>
+
+Also: live signal and response-time charts, wifi password strength, a history of your scans, dark and light themes, optional sounds, a printable report, and JSON or CSV export.
+
+<details>
+<summary><b>The full list of checks</b></summary>
+
+**Your connection**
+- Security type (Open, WEP, WPA, WPA2, WPA3, Enterprise), key exchange and cipher
 - Strength of the saved wifi password. It's graded on your PC and never shown, stored or sent.
-- Signal strength, RSSI, link speed, band, channel and wifi generation (Wi-Fi 4 to 7), with a live signal chart
-- Whether your adapter supports WPA3 and frame protection when the network isn't using them
-- Saved networks that auto-join without a password (an "evil twin" risk), hidden networks, random hardware address settings
+- Signal, link speed, band, channel and wifi generation (Wi-Fi 4 to 7)
+- Whether your adapter supports WPA3 when the network isn't using it
+- Saved networks that join without a password, hidden networks and random hardware addresses
 
-**Devices on the network**
-- Every device that answers, found by ping sweep plus the ARP table, so quiet devices show up too
-- Names from DNS, mDNS (Apple/Android/Linux), NetBIOS (Windows) and UPnP (TVs, consoles, speakers)
-- Maker from the hardware address (optional one-time 3 MB download of IEEE's public list), and spotting phones' private random addresses
-- Device type guess: router, phone, PC, TV, Cast device, printer, camera, NAS, smart-home device, console
-- About 50 risky ports checked on each device (Telnet, FTP, SMB, RDP, VNC, ADB, open databases, MQTT, RTSP cameras…), with service banners
-- New devices since the last scan, your own names for devices, and Wake-on-LAN
+**Devices**
+- Found by pinging every address, plus Windows' own address table
+- Names from DNS, mDNS (Apple, Android, Linux), NetBIOS (Windows) and UPnP (TVs, consoles, speakers)
+- Maker, from IEEE's public list (an optional one-time 3 MB download)
+- Risky services: Telnet, FTP, SMB, Remote Desktop, VNC, ADB, open databases, MQTT, camera streams and more
 
 **Router**
-- Open ports and services, and whether the admin page is HTTPS or plain HTTP
-- Admin login style and certificate details
-- UPnP: is it on, and **every port it has opened to the internet** and which app opened it
-- NAT-PMP / PCP, router model and firmware from UPnP, double NAT and carrier-grade NAT
-- A checklist for things only you can check (WPS, firmware, admin password, remote admin…)
-
-**Nearby wifi**
-- Every access point in range: signal, channel, band, security, standard, client count and channel load
-- Least-crowded channel for 2.4, 5 and 6 GHz
-- Evil-twin detection: a network copying your name with weaker security
-- Open networks nearby and congestion on your channel
+- Open ports, HTTP or HTTPS admin page, login style and certificate
+- UPnP port forwards and which app opened each one, NAT-PMP, double NAT and carrier-grade NAT
 
 **Network safety**
-- ARP spoofing (another device claiming to be the router) and the router's hardware address changing between scans
-- Unknown DNS servers, a DHCP server that isn't the router, IPv6 privacy addresses
+- ARP spoofing (another device pretending to be the router) and a router hardware address that changed between scans
+- Unknown DNS servers, addresses handed out by something other than the router, IPv6 privacy addresses
 
 **This PC**
-- Firewall per profile, Public/Private network type, network discovery and file sharing on public networks
-- Shared folders, SMBv1, Remote Desktop, antivirus status, web proxy, VPN, hosts file entries, Windows update age
-- Every program listening for network connections
+- Firewall per network type, discovery and sharing on public networks, shared folders, SMBv1, Remote Desktop, antivirus, proxy, VPN, hosts file and Windows update age
 
-**Internet (optional, opt-in)**
-- Download/upload speed, latency, jitter and packet loss to the router and the internet
-- Public IP, provider and approximate location (blurred with *Hide private details*)
-- DNS speed against Cloudflare, Google and Quad9, DNS hijacking of missing sites, DNS tampering, DNSSEC validation
-- Captive portals, HTTPS interception, IPv6 reachability, largest packet size (MTU), and a full route trace
+**Internet (optional)**
+- Speed, latency, jitter and packet loss, public IP, provider and rough location
+- DNS speed, DNS hijacking and tampering, DNSSEC, captive portals, HTTPS interception, IPv6, largest packet size and the route to the internet
+</details>
 
-**The app**
-- A security score (0–100, A–F) with every finding sorted by severity, each with how to fix it
-- Network map, history of every scan with score and speed charts
-- Dark and light themes, *Hide private details* for screenshots, Ctrl+K command palette, keyboard shortcuts (`S` scan, `/` search)
-- Export to JSON or CSV and a printable report
+## Private by design
 
-## Privacy
+| | |
+|---|---|
+| 🔒 **Your results stay on your PC** | No accounts, ads, analytics or tracking. Scan history lives in `%LOCALAPPDATA%\wifi-scan`. |
+| 🌐 **Internet only when you ask** | The internet tests contact Cloudflare, ipinfo.io, Google, Quad9 and Microsoft's connection check, plus DNS lookups for two test names. The app lists them all. The maker list comes from ieee.org. Nothing else goes online. |
+| 🔑 **Your wifi password is never shown** | It's graded in memory and not saved, displayed or sent. |
+| 🚪 **Nobody else can open it** | The app only listens on your own PC and uses a new random key every time it starts. |
+| 👀 **It looks, it doesn't touch** | It never tries passwords, attacks devices or changes router settings. |
+| 🙈 **Safe to screenshot** | *Hide private details* blurs names and addresses. |
 
-- The app only listens on `127.0.0.1` and uses a random key on every launch, so other devices and websites can't call it.
-- Scan history and device names are saved only in `%LOCALAPPDATA%\wifi-scan` on your PC.
-- The internet tests contact Cloudflare, ipinfo.io, Google DNS, Quad9 and msftconnecttest.com. The app lists them before you run anything.
+## FAQ
 
-## Limits
+<details>
+<summary><b>The Nearby page is empty.</b></summary>
 
-- **Windows 10/11 only** for now (it reads wifi details from Windows). The labels it reads are English; other display languages show fewer details.
-- **Nearby networks need location access on.** Windows hides them unless Settings > Privacy & security > Location is on.
-- **Big networks are only partly scanned.** On networks larger than /22, only the 1,024 addresses around your PC are checked.
-- **What it can't see:** it can't read router settings that need the router's login (WPS, remote admin, firmware age). The checklist covers those.
-- **Some checks work better as administrator** (SMBv1 status, password strength on some PCs).
+Windows hides nearby networks from apps unless location is on. Turn it on in **Settings → Privacy & security → Location**, then press **Rescan**.
+</details>
 
-## Only scan networks you own
+<details>
+<summary><b>Some details are missing.</b></summary>
 
-Scanning a network you don't own or have permission to test may be illegal where you live.
+The app reads wifi details from Windows' own tools and expects them in English, so other display languages show less. A few checks, such as SMBv1 status, work better as administrator.
+</details>
 
-## Develop
+<details>
+<summary><b>It didn't find all my devices.</b></summary>
 
-```
-python -m unittest
-```
+Sleeping phones often don't answer, so wake them and scan again. On networks with more than 1,024 addresses, only the 254 around your PC are checked. Guest networks usually hide devices from each other.
+</details>
 
-Build the .exe (also checks the result for anything that could identify whoever built it):
+<details>
+<summary><b>It opened in my browser instead of its own window.</b></summary>
 
-```
-pip install pyinstaller pywebview
-python tools/build.py
-```
+The window needs Microsoft Edge WebView2, which Windows 10 and 11 normally include. Without it, the app uses your browser and works the same.
+</details>
 
-Structure: `netscan/` is the scanner engine (`system.py` reads Windows, `probe.py` does network checks, `dns.py` is a tiny DNS/mDNS/NetBIOS client, `internet.py` runs the opt-in tests, `analysis.py` turns facts into findings, `scanner.py` runs a full scan). `app.py` is the local server and `ui/` is the interface (plain HTML/CSS/JS, no build step).
+<details>
+<summary><b>Does a good score mean I'm safe?</b></summary>
 
-## License
+It means none of these checks found much. The app can't see settings behind your router's login or test for every flaw, so go through the checklist on the Router page too.
+</details>
 
-MIT
+<details>
+<summary><b>How do I remove it?</b></summary>
+
+Delete `wifi-scan.exe` and the folder `%LOCALAPPDATA%\wifi-scan`.
+</details>
+
+## Run it from source
+
+Needs [Python](https://www.python.org/downloads/) 3.9 or newer and nothing else.
+
+1. Click the green **Code** button, then **Download ZIP**, and unzip it.
+2. Double-click **`Start wifi-scan.bat`**. The app opens in your browser.
+
+| Command | What it does |
+|---|---|
+| `python app.py` | Runs the app (`pip install pywebview` gives it its own window) |
+| `python app.py --cli` | Prints a scan in the terminal. Add `--internet` for the internet tests |
+| `python -m unittest` | Runs the tests |
+| `python tools/build.py` | Builds `dist/wifi-scan.exe` (needs `pip install pyinstaller pywebview`) |
+| `python tools/showcase.py` | Re-records the pictures above from made-up data (needs `pip install playwright pillow`) |
+
+`netscan/` is the scanner, `app.py` is the local server and `ui/` is the interface, in plain HTML, CSS and JavaScript.
+
+## Contributing
+
+Bug reports and ideas are very welcome: [open an issue](../../issues/new/choose). See [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for reporting a security problem privately.
+
+## Licence
+
+[MIT](LICENSE). Free to use, change and share.
+
+<p align="center"><br>If wifi-scan found something worth fixing, a ⭐ helps other people find it.</p>

@@ -1,0 +1,11 @@
+name: Idea
+description: Suggest a new check or a change.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What should it check or do, and what would it help you with?
+    validations:
+      required: true

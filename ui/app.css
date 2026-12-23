@@ -73,6 +73,7 @@ svg.i { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none;
 .nav .count { margin-left: auto; font-size: 12px; min-width: 22px; padding: 0 6px; border-radius: 999px; text-align: center; background: var(--card-2); color: var(--muted); }
 .nav .count.bad { background: var(--bad-bg); color: var(--bad); }
 .side-foot { margin-top: auto; display: grid; gap: var(--s2); padding-top: var(--s3); border-top: 1px solid var(--border); }
+.side-foot .btn { justify-content: flex-start; }
 .main { min-width: 0; display: flex; flex-direction: column; }
 .top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: var(--s4); padding: var(--s3) var(--s6); min-height: 64px; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: saturate(1.4) blur(10px); border-bottom: 1px solid var(--border); }
 .top .net { display: flex; align-items: center; gap: var(--s3); min-width: 0; }
@@ -124,6 +125,7 @@ svg.i { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none;
 .span-2 { grid-column: span 2; }
 .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow); min-width: 0; }
 .card-h { display: flex; align-items: center; gap: var(--s3); padding: var(--s4) var(--s5) 0; flex-wrap: wrap; }
+.card-h h2 svg.i { vertical-align: -3px; }
 .card-h .sub { color: var(--muted); font-size: 13px; }
 .card-h .right { margin-left: auto; display: flex; gap: var(--s2); align-items: center; }
 .card-b { padding: var(--s4) var(--s5) var(--s5); }

@@ -1,6 +1,7 @@
 """Offline tests: parsers and judgments run against sample command output. Run: python -m unittest"""
 import struct, unittest
 from unittest import mock
+import app
 from netscan import analysis as A, dns, probe, system, scanner
 
 INTERFACES = """
@@ -188,6 +189,15 @@ class Judgments(unittest.TestCase):
         r = {"ports": [23, 80], "web": {"80": {"tls": False}}, "upnp": {"igd": True, "mappings": [{"external": "8080", "protocol": "TCP", "internal_ip": "192.168.1.5", "description": "app"}]}}
         ids = {f["id"] for f in A.router_findings(r)}
         self.assertTrue({"router-telnet", "router-http", "router-upnp", "upnp-map-TCP-8080"} <= ids)
+
+
+class Cli(unittest.TestCase):
+    def test_cli_hands_the_scanner_a_reporter(self):
+        def full(inet, rep):
+            rep.stage("wifi", 2, "x")
+            raise scanner.NotConnected("no wifi")
+        with mock.patch.object(scanner, "full", full), mock.patch("builtins.print"), self.assertRaisesRegex(SystemExit, "no wifi"):
+            app.cli(False)
 
 
 class Safety(unittest.TestCase):

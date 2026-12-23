@@ -230,7 +230,7 @@ def cli(include_internet):
     def progress(pct, msg):
         print(f"\r[{pct:3d}%] {msg:<60}", end="", flush=True)
     try:
-        r = scanner.full(include_internet, progress)
+        r = scanner.full(include_internet, scanner.Reporter(include_internet, lambda rep: progress(int(rep.pct), rep.msg)))
     except scanner.NotConnected as e:
         sys.exit(f"\n{e}")
     print(f"\n\n{r['wifi']['ssid']}  [{r['wifi']['auth']} / {r['wifi']['cipher']}]  signal {r['wifi']['signal']}%")

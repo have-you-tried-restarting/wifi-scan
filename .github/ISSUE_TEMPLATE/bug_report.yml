@@ -1,0 +1,39 @@
+name: Bug report
+description: Something isn't working the way it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! **Scan results describe your home network.** Turn on *Hide private details* before taking screenshots, and don't attach exported files.
+        Security problem in the app? Please report it privately instead: see SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version and display language
+      placeholder: e.g. Windows 11 24H2, English
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How do you run it?
+      options:
+        - wifi-scan.exe
+        - Start wifi-scan.bat
+        - python app.py
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Shown at the bottom of every page.
+      placeholder: e.g. 2.0.0
